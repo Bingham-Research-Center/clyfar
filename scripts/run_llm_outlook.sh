@@ -229,7 +229,7 @@ process_init() {
     fi
 
     echo "Running LLM-GENERATE.sh (LLM_MAX_RETRIES=$LLM_MAX_RETRIES, upload=$upload_enabled)..."
-    "$CLYFAR_DIR/LLM-GENERATE.sh" "$init_time"
+    "$CLYFAR_DIR/LLM-GENERATE.sh" "$init_time" || return $?
 
     if [[ ! -s "$outlook_file" ]]; then
         echo -e "${RED}ERROR:${NC} Outlook missing or empty after generation: $outlook_file"

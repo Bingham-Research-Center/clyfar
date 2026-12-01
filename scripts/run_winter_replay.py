@@ -460,24 +460,67 @@ def validate_logs(init: str, out_log: Path, err_log: Path) -> list[str]:
     required = (
         f"STATUS_FORECAST_EXPORT=SUCCESS init={init}",
         f"STATUS_LLM_STAGE=SUCCESS init={init}",
-        f"STATUS_SUBMIT_LLM_PDF_PUSH=SKIPPED init={init} reason=upload_disabled",
     )
     for marker in required:
         if marker not in text:
             errors.append(f"missing log marker: {marker}")
+    norm = normalise_init(init)
+    legacy_skip = f"STATUS_SUBMIT_LLM_PDF_PUSH=SKIPPED init={init} reason=upload_disabled"
+    current_skip = (
+        f"STATUS_LLM_UPLOAD_PDF=SKIPPED init={norm} reason=LLM_SKIP_UPLOAD",
+        f"STATUS_LLM_UPLOAD_MARKDOWN=SKIPPED init={norm} reason=LLM_SKIP_UPLOAD",
+    )
+    log_lines = set(text.splitlines())
+    if legacy_skip not in log_lines and not all(marker in log_lines for marker in current_skip):
+        errors.append(f"missing log markers for deliberately skipped outlook uploads: init={init}")
     alerts = [line for line in text.splitlines() if "ALERT_" in line]
     if alerts:
         errors.append(f"alert markers present: {'; '.join(alerts[:5])}")
     return errors
 
 
-def run_llm_validator(markdown_path: Path) -> tuple[bool, str]:
-    validator = REPO_ROOT / "scripts" / "validate_llm_outlook.py"
-    if not validator.exists():
-        return False, f"validator not found: {validator}"
+def run_llm_validator(
+    markdown_path: Path,
+    *,
+    ffion_version: str | None = None,
+    ffion_manifest: str | None = None,
+) -> tuple[bool, str]:
+    env = os.environ.copy()
+    if ffion_version:
+        env["FFION_VERSION"] = ffion_version
+
+    checkout = env.get("FFION_CHECKOUT")
+    cwd = REPO_ROOT
+    if checkout:
+        cwd = Path(checkout)
+        if not cwd.is_absolute() or not (cwd / "ffion" / "__main__.py").is_file():
+            return False, f"invalid FFION_CHECKOUT: {checkout}"
+
+        bundle_command = [sys.executable, "-m", "ffion", "bundle"]
+        manifest = ffion_manifest or env.get("FFION_MANIFEST") or env.get("LLM_FFION_MANIFEST")
+        if manifest:
+            manifest_path = (REPO_ROOT / Path(manifest).expanduser()).resolve()
+            bundle_command.extend(["--manifest", str(manifest_path)])
+        bundle = subprocess.run(
+            bundle_command, cwd=cwd, env=env, text=True, capture_output=True, check=False,
+        )
+        if bundle.returncode != 0:
+            return False, f"Ffion bundle resolution failed: {bundle.stderr.strip()}"
+        try:
+            env["FFION_VERSION"] = json.loads(bundle.stdout)["ffion_version"]
+        except (ValueError, KeyError, TypeError):
+            return False, "Ffion bundle resolution returned no usable version"
+        command = [sys.executable, "-m", "ffion", "validate"]
+    else:
+        validator = REPO_ROOT / "scripts" / "validate_llm_outlook.py"
+        if not validator.exists():
+            return False, f"validator not found: {validator}"
+        command = [sys.executable, str(validator)]
+
     result = subprocess.run(
-        [sys.executable, str(validator), str(markdown_path)],
-        cwd=str(REPO_ROOT),
+        [*command, str(markdown_path.resolve())],
+        cwd=cwd,
+        env=env,
         text=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -493,6 +536,8 @@ def validate_artifacts(
     job_id: str,
     expected_members: int,
     skip_validator: bool = False,
+    ffion_version: str | None = None,
+    ffion_manifest: str | None = None,
 ) -> dict[str, Any]:
     norm = normalise_init(init)
     figure_key = init_for_figure_glob(init)
@@ -558,7 +603,9 @@ def validate_artifacts(
     if not pdf_path.is_file() or pdf_path.stat().st_size == 0:
         errors.append(f"missing or empty Ffion PDF: {pdf_path}")
     if markdown_path.exists() and not skip_validator:
-        ok, output = run_llm_validator(markdown_path)
+        ok, output = run_llm_validator(
+            markdown_path, ffion_version=ffion_version, ffion_manifest=ffion_manifest,
+        )
         counts["llm_validator_output"] = output
         if not ok:
             errors.append(f"Ffion validator failed: {output}")
@@ -876,6 +923,8 @@ def process_init(
         job_id=job_id,
         expected_members=expected_members,
         skip_validator=skip_validator,
+        ffion_version=ffion_version,
+        ffion_manifest=ffion_manifest,
     )
     llm_prune = (
         prune_temp_llm_attempts(init, paths)
@@ -1012,7 +1061,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--skip-validator",
         action="store_true",
-        help="Skip re-running validate_llm_outlook.py in the outer driver.",
+        help="Skip re-running the Ffion outlook validator in the outer driver.",
     )
     return parser.parse_args()
 

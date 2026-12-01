@@ -159,7 +159,6 @@ if [[ -n "${FFION_CHECKOUT:-}" ]]; then
       fi
       publish_outlook
       ;;
-    3) ;;  # PDF failed. Preserve legacy nonfatal behavior and skip publication.
     *) exit "$result" ;;
   esac
   exit 0

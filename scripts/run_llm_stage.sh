@@ -12,8 +12,9 @@
 #   LLM_SKIP_UPLOAD=1 scripts/run_llm_stage.sh YYYYMMDDHH   # generate only
 #
 # Exit codes:
-#   0  outlook generated, validated and (unless skipped) uploaded
+#   0  outlook generated and validated. Publication status is reported separately.
 #   2  generated but failed validation -- the outlook is NOT uploaded
+#   3  standalone Ffion validated the markdown, but PDF generation failed
 #   1  generation itself failed
 #
 # John Lawson & Claude, August 2026
@@ -90,6 +91,11 @@ case $LLM_EXIT in
         echo "ALERT_LLM_STAGE_FAILED init=$INIT_TIME exit=$LLM_EXIT reason=validation_failed"
         echo "STATUS_LLM_STAGE=FAILED init=$INIT_TIME"
         exit 2
+        ;;
+    3)
+        echo "ALERT_LLM_STAGE_FAILED init=$INIT_TIME exit=$LLM_EXIT reason=pdf_generation_failed"
+        echo "STATUS_LLM_STAGE=FAILED init=$INIT_TIME"
+        exit 3
         ;;
     *)
         echo "ALERT_LLM_STAGE_FAILED init=$INIT_TIME exit=$LLM_EXIT reason=generator_failed"

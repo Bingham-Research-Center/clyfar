@@ -1,7 +1,10 @@
 import csv
 import importlib.util
+import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -282,7 +285,8 @@ def test_append_ledger_upgrades_existing_header_for_timing_fields(tmp_path):
     assert rows[1]["slurm_elapsed"] == "00:10:00"
 
 
-def test_validate_artifacts_accepts_complete_fixture(tmp_path):
+@pytest.mark.parametrize("legacy_upload_markers", [False, True])
+def test_validate_artifacts_accepts_complete_fixture(tmp_path, legacy_upload_markers):
     paths = replay.build_paths(tmp_path / "replay")
     replay.ensure_dirs(paths)
     init = "2025120100"
@@ -290,13 +294,21 @@ def test_validate_artifacts_accepts_complete_fixture(tmp_path):
     figure_key = replay.init_for_figure_glob(init)
     job_id = "12345"
     expected_members = 2
+    upload_markers = [
+        f"STATUS_LLM_UPLOAD_PDF=SKIPPED init={norm} reason=LLM_SKIP_UPLOAD",
+        f"STATUS_LLM_UPLOAD_MARKDOWN=SKIPPED init={norm} reason=LLM_SKIP_UPLOAD",
+    ]
+    if legacy_upload_markers:
+        upload_markers = [
+            f"STATUS_SUBMIT_LLM_PDF_PUSH=SKIPPED init={init} reason=upload_disabled",
+        ]
 
     (paths.log_dir / f"clyfar_{job_id}.out").write_text(
         "\n".join(
             [
                 f"STATUS_FORECAST_EXPORT=SUCCESS init={init}",
                 f"STATUS_LLM_STAGE=SUCCESS init={init}",
-                f"STATUS_SUBMIT_LLM_PDF_PUSH=SKIPPED init={init} reason=upload_disabled",
+                *upload_markers,
             ]
         )
     )
@@ -344,6 +356,43 @@ def test_validate_artifacts_accepts_complete_fixture(tmp_path):
     assert result["status"] == "SUCCESS"
     assert result["errors"] == []
     assert result["counts"]["gefs_representative_files"] == expected_members * len(replay.VARIABLES)
+
+
+def test_validate_logs_rejects_upload_skip_for_missing_api_key(tmp_path):
+    out_log = tmp_path / "job.out"
+    out_log.write_text(
+        "STATUS_FORECAST_EXPORT=SUCCESS init=2025120100\n"
+        "STATUS_LLM_STAGE=SUCCESS init=2025120100\n"
+        "STATUS_LLM_UPLOAD_PDF=SKIPPED init=20251201_0000Z reason=missing_api_key\n"
+        "STATUS_LLM_UPLOAD_MARKDOWN=SKIPPED init=20251201_0000Z reason=missing_api_key\n"
+    )
+    errors = replay.validate_logs("2025120100", out_log, tmp_path / "job.err")
+    assert errors == ["missing log markers for deliberately skipped outlook uploads: init=2025120100"]
+
+
+def test_replay_validator_uses_external_manifest_version(tmp_path, monkeypatch):
+    checkout = tmp_path / "brc-ffion"
+    (checkout / "ffion").mkdir(parents=True)
+    (checkout / "ffion" / "__main__.py").touch()
+    markdown = tmp_path / "outlook.md"
+    manifest = tmp_path / "ffion.json"
+    monkeypatch.setenv("FFION_CHECKOUT", str(checkout))
+
+    def fake_run(command, *, cwd, env, **kwargs):
+        assert cwd == checkout
+        assert command[:3] == [sys.executable, "-m", "ffion"]
+        if command[3] == "bundle":
+            assert command[4:] == ["--manifest", str(manifest)]
+            assert env["FFION_VERSION"] == "1.1.4"
+            return subprocess.CompletedProcess(command, 0, '{"ffion_version": "1.1.3"}', "")
+        assert command[3:] == ["validate", str(markdown)]
+        assert env["FFION_VERSION"] == "1.1.3"
+        return subprocess.CompletedProcess(command, 0, "VALIDATION PASSED", "")
+
+    monkeypatch.setattr(replay.subprocess, "run", fake_run)
+    assert replay.run_llm_validator(
+        markdown, ffion_version="1.1.4", ffion_manifest=str(manifest)
+    ) == (True, "VALIDATION PASSED")
 
 
 def test_validate_artifacts_requires_immediate_previous_outlook_reference(tmp_path):
