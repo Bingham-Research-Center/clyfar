@@ -71,6 +71,7 @@ Confirm `STATUS_LLM_BACKEND=EXTERNAL`, `STATUS_LLM_GENERATION=SUCCESS`, and
 `STATUS_LLM_PDF_GENERATION=SUCCESS` for the same initialization.
 
 ```bash
+CLYFAR_DIR="$PWD" \
 FFION_CHECKOUT=/absolute/path/to/brc-ffion \
 CLYFAR_JSON_TESTS_ROOT=/path/to/disposable/cases \
 LLM_SKIP_UPLOAD=1 scripts/run_llm_stage.sh YYYYMMDDHH
