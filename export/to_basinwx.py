@@ -35,6 +35,7 @@ import numpy as np
 import math
 
 from utils.scenario_clustering import build_clustering_summary
+from fis.identity import forecast_metadata
 from utils.versioning import get_clyfar_version
 
 # Import from brc-tools (installed as editable package)
@@ -227,7 +228,7 @@ def export_possibility_heatmaps(
                 "categories": categories,
                 "num_days": len(df),
                 "num_missing": len(missing_dates),
-                "data_source": CLYFAR_DATA_SOURCE,
+                **forecast_metadata(dailymax_df_dict, init_dt),
                 "units": "possibility (0-1)"
             },
             "forecast_dates": forecast_dates,
@@ -327,7 +328,7 @@ def export_exceedance_probabilities(
             "num_days": len(forecast_dates),
             "thresholds_ppb": thresholds,
             "percentile_used": percentile_col,
-            "data_source": CLYFAR_DATA_SOURCE,
+            **forecast_metadata(dailymax_df_dict, init_dt),
             "units": "probability (0-1)"
         },
         "forecast_dates": forecast_dates,
@@ -398,7 +399,7 @@ def export_percentile_scenarios(
                 "product_type": "percentile_scenarios",
                 "percentiles": percentiles,
                 "num_days": len(df),
-                "data_source": CLYFAR_DATA_SOURCE,
+                **forecast_metadata(dailymax_df_dict, init_dt),
                 "units": "ppb (ozone concentration)"
             },
             "forecast_dates": forecast_dates,
@@ -693,6 +694,9 @@ def export_all_products(
         - 'weather_members', 'weather_percentiles' (if clyfar_df_dict provided)
     """
     logger.info(f"Exporting all Clyfar forecast products for {init_dt}")
+
+    if clyfar_df_dict and forecast_metadata(clyfar_df_dict, init_dt) != forecast_metadata(dailymax_df_dict, init_dt):
+        raise ValueError("Daily and native forecast tables have different producers")
 
     # Step 1: Create ozone JSON files
     results = {

@@ -79,6 +79,7 @@ from utils.lookups import Lookup
 from utils.utils import configurable_timer
 from utils.runlog import write_run_summary
 from viz.plotting import plot_meteogram
+from fis.identity import CONTROL, FIS_VERSIONS, producer_identity
 from fis.v0p9 import Clyfar
 from viz.possibility_funcs import (plot_percentile_meteogram,
                                    plot_possibility_bar_timeseries,
@@ -779,7 +780,7 @@ def run_singlemember_inference(init_dt: datetime.datetime, member, percentiles,
 def main(dt, clyfar_fig_root, clyfar_data_root,
          maxhr='all', ncpus='auto', nmembers=None, visualise=True,
          save=True, verbose=False, testing=False, no_clyfar=False,
-         no_gefs=False, log_fis=False):
+         no_gefs=False, log_fis=False, fis_version=CONTROL):
     """Execute parallel operational forecast workflow.
 
     Note:
@@ -804,6 +805,7 @@ def main(dt, clyfar_fig_root, clyfar_data_root,
     # H = HerbieWait(run=run, model="rap", product="awp130pgrb",
     #                 wait_for="10s", check_interval="1s", fxx=0)
 
+    identity = producer_identity(fis_version, dt) if not no_clyfar else None
     percentiles = [10, 50, 90]
 
     if verbose:
@@ -913,10 +915,11 @@ def main(dt, clyfar_fig_root, clyfar_data_root,
                 percentiles, forecast_cache=results,
                 diagnostics=fis_diagnostics,
                 forecast_data_root=gefs_data_root)
+            member_df.attrs["clyfar_producer"] = identity
             clyfar_df_dict[clyfar_member] = member_df
             dailymax_df_dict[clyfar_member] = utils.compute_local_daily_max(
                 member_df, target_tz=LOCAL_TIMEZONE)
-            pass
+            dailymax_df_dict[clyfar_member].attrs["clyfar_producer"] = identity
         record_phase("clyfar_inference_seconds", phase_started)
 
         print("Clyfar inference complete for", init_dt_dict['naive'])
@@ -1078,7 +1081,7 @@ def main(dt, clyfar_fig_root, clyfar_data_root,
                 logger.error("Export to BasinWx failed: %s", e)
 
     print("Forecast workflow complete for", init_dt_dict['naive'])
-    return {"phase_timings": phase_timings}
+    return {"phase_timings": phase_timings, "producer": identity}
 
 if __name__ == "__main__":
     # TODO - add data & figure paths (set by environment variables at runtime)
@@ -1131,6 +1134,8 @@ if __name__ == "__main__":
         '--allow-incomplete', action='store_true',
         help='Proceed with NaN-filled data if some forecast hours are unavailable (final retry)')
 
+    parser.add_argument("--fis-version", choices=FIS_VERSIONS, default=CONTROL,
+                        help="Select the FIS used for the forecast")
     args = parser.parse_args()
     # Leave maxhr for now - not implemented
 
@@ -1172,6 +1177,7 @@ if __name__ == "__main__":
             no_clyfar=args.no_clyfar,
             no_gefs=args.no_gefs,
             log_fis=args.log_fis,
+            fis_version=args.fis_version,
         )
     except requests.exceptions.HTTPError as e:
         # Check if this is a 404 "data not available yet" error
@@ -1291,6 +1297,7 @@ if __name__ == "__main__":
                         else {}
                     ),
                 },
+                "producer": (workflow_result or {}).get("producer"),
                 "artifacts": artifacts,
                 "environment": env_info,
                 "notes": "Baseline smoke run" if args.testing else "",

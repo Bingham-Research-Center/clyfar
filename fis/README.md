@@ -23,3 +23,15 @@ and upstream bias correction are separate treatments. Preserve raw predictors
 beside any corrected predictors and require every treatment to emit the same
 forecast/evaluation contract. Historical FIS modules remain available from Git
 history rather than as selectable-looking files in the frozen tree.
+
+## Release selection
+
+The annotated software baseline is `v1.0.7`. Select its historical FIS with
+`--fis-version v0p9`. A release changes the FIS minor version for a validated
+scientific treatment, its patch version for a compatible correction, and its
+major version for the optimised model family. Ffion releases are independent.
+
+Member and daily parquet metadata bind the run initialisation, source release,
+FIS identity, source hashes, lookup hash and Git state. Ozone JSON re-exports
+use this original provenance. Unlabelled historical tables report an unknown
+producer release. A runtime banner override cannot change a FIS identity.
