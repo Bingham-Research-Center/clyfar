@@ -79,6 +79,7 @@ from utils.lookups import Lookup
 from utils.utils import configurable_timer
 from utils.runlog import write_run_summary
 from viz.plotting import plot_meteogram
+from fis.seasonal import BackgroundTable, ppb_projection
 from fis.identity import CONTROL, FIS_VERSIONS, producer_identity
 from fis.v0p9 import Clyfar
 from viz.possibility_funcs import (plot_percentile_meteogram,
@@ -619,7 +620,7 @@ def gefs_to_clyfar_membername(gefs_member: str) -> str:
 def run_singlemember_inference(init_dt: datetime.datetime, member, percentiles,
                                forecast_cache: Optional[Dict[str, Dict[str, pd.DataFrame]]]=None,
                                diagnostics: Optional[List[Dict]] = None,
-                               forecast_data_root: str = "./data"):
+                               forecast_data_root: str = "./data", background_table=None):
     """Run Clyfar driven by a single member of GEFS.
 
     init_dt should be naive.
@@ -727,6 +728,12 @@ def run_singlemember_inference(init_dt: datetime.datetime, member, percentiles,
             snow_val, mslp_val, wind_val, solar_val,
             percentiles=percentiles)
 
+        if background_table is not None:
+            center = background_table.center(dt)
+            if center != 35. and poss_df.at["background", "possibility"] > 0:
+                activations = poss_df.loc[list(clyfar.mfs["ozone"]), "possibility"]
+                projected = ppb_projection(clyfar, activations, center, percentiles)[0]
+                pc_dict = dict(zip(percentiles, np.rint(projected)))
         for pct in percentiles:
             output_df.loc[dt, f'ozone_{pct}pc'] = pc_dict[pct]
 
@@ -780,7 +787,7 @@ def run_singlemember_inference(init_dt: datetime.datetime, member, percentiles,
 def main(dt, clyfar_fig_root, clyfar_data_root,
          maxhr='all', ncpus='auto', nmembers=None, visualise=True,
          save=True, verbose=False, testing=False, no_clyfar=False,
-         no_gefs=False, log_fis=False, fis_version=CONTROL):
+         no_gefs=False, log_fis=False, fis_version=CONTROL, background_lookup=None):
     """Execute parallel operational forecast workflow.
 
     Note:
@@ -805,7 +812,10 @@ def main(dt, clyfar_fig_root, clyfar_data_root,
     # H = HerbieWait(run=run, model="rap", product="awp130pgrb",
     #                 wait_for="10s", check_interval="1s", fxx=0)
 
-    identity = producer_identity(fis_version, dt) if not no_clyfar else None
+    table = BackgroundTable(background_lookup) if background_lookup else None
+    if table is not None and dt.date() <= table.cutoff:
+        raise ValueError("Forecast initialisation must follow the lookup training cutoff")
+    identity = producer_identity(fis_version, dt, table) if not no_clyfar else None
     percentiles = [10, 50, 90]
 
     if verbose:
@@ -914,7 +924,7 @@ def main(dt, clyfar_fig_root, clyfar_data_root,
                 init_dt_dict['naive'], member,
                 percentiles, forecast_cache=results,
                 diagnostics=fis_diagnostics,
-                forecast_data_root=gefs_data_root)
+                forecast_data_root=gefs_data_root, background_table=table)
             member_df.attrs["clyfar_producer"] = identity
             clyfar_df_dict[clyfar_member] = member_df
             dailymax_df_dict[clyfar_member] = utils.compute_local_daily_max(
@@ -1136,6 +1146,7 @@ if __name__ == "__main__":
 
     parser.add_argument("--fis-version", choices=FIS_VERSIONS, default=CONTROL,
                         help="Select the FIS used for the forecast")
+    parser.add_argument("--background-lookup", type=Path, help="Frozen seasonal lookup JSON")
     args = parser.parse_args()
     # Leave maxhr for now - not implemented
 
@@ -1178,6 +1189,7 @@ if __name__ == "__main__":
             no_gefs=args.no_gefs,
             log_fis=args.log_fis,
             fis_version=args.fis_version,
+            background_lookup=args.background_lookup,
         )
     except requests.exceptions.HTTPError as e:
         # Check if this is a 404 "data not available yet" error

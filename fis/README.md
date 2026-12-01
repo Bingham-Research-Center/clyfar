@@ -35,3 +35,17 @@ Member and daily parquet metadata bind the run initialisation, source release,
 FIS identity, source hashes, lookup hash and Git state. Ozone JSON re-exports
 use this original provenance. Unlabelled historical tables report an unknown
 producer release. A runtime banner override cannot change a FIS identity.
+
+## Seasonal background candidate
+
+Run `--fis-version 1.1.0-rc.1 --background-lookup PATH` with a table frozen
+before initialisation. The table carries a training cutoff and 366 month-day
+entries with a center in ppb, the supporting day and winter counts, and the
+selected 31- or 61-day window. An unsupported date uses 35 ppb and a zero
+window. Valid time is interpreted in fixed MST. The operational default is
+`v0p9` until a seasonal treatment passes held-out verification.
+
+Only the background contribution moves during numerical defuzzification.
+The four category possibility values are computed by the frozen control.
+A lookup hash identifies the fit for replay. The candidate accepts an
+explicit review table; publish the accepted lookup with its software release.
