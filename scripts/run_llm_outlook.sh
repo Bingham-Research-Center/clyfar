@@ -177,12 +177,17 @@ process_init() {
     check_export_for_init "$norm_init" || return 1
 
     echo "Syncing CASE data (history=$history)..."
-    python3 scripts/sync_case_from_local.py \
+    local sync_options=()
+    if [[ -n "${FFION_CHECKOUT:-}" ]]; then sync_options+=(--require-current); fi
+    if ! python3 scripts/sync_case_from_local.py \
         --init "$init_time" \
         --source "$EXPORT_DIR" \
         --target-root "$DATA_ROOT" \
         --history "$history" \
-        --overwrite
+        --overwrite "${sync_options[@]}"; then
+        echo "CASE sync failed for $norm_init" >&2
+        return 1
+    fi
 
     echo "CASE layout:"
     verify_case_layout "$case_dir"

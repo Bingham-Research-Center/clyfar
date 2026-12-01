@@ -17,9 +17,10 @@ Usage (from repo root):
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
-import sys
+from tempfile import TemporaryDirectory
 from pathlib import Path
 from typing import Dict, List
 
@@ -65,6 +66,72 @@ def gather_matches(source: Path, init_str: str) -> Dict[str, List[Path]]:
         elif name.startswith("forecast_clustering_summary_"):
             groups["clustering"].append(path)
     return groups
+
+
+def check_current_export(groups: Dict[str, List[Path]], case_root: Path, init: str) -> None:
+    """Check the source inventory before a standalone outlook uses this CASE."""
+    prefixes = {
+        "possibilities": "forecast_possibility_heatmap_",
+        "percentiles": "forecast_percentile_scenarios_",
+        "weather": "forecast_gefs_weather_",
+    }
+    members = {}
+    suffix = f"_{init}.json"
+    for group, prefix in prefixes.items():
+        members[group] = {
+            path.name[len(prefix):-len(suffix)] for path in groups[group]
+            if path.name != f"forecast_gefs_weather_percentiles{suffix}"
+        }
+        if not members[group]:
+            raise ValueError(f"missing {group} members")
+    if members["possibilities"] != members["percentiles"]:
+        raise ValueError("possibility and percentile member sets differ")
+
+    for group, stem, member_group in (
+        ("probs", "forecast_exceedance_probabilities", "possibilities"),
+        ("weather", "forecast_gefs_weather_percentiles", "weather"),
+    ):
+        name = stem + suffix
+        aggregate = next((p for p in groups[group] if p.name == name), None)
+        if aggregate is None:
+            raise ValueError(f"missing {name}")
+        count = json.loads(aggregate.read_bytes())["metadata"]["num_members"]
+        # Exceedance excludes members without the median ozone column.
+        actual = len(members[member_group])
+        if (type(count) is not int or not 1 <= count <= actual
+                or (group == "weather" and count != actual)):
+            raise ValueError(f"{name} reports {count} members, found {actual}")
+
+    for group in ("possibilities", "percentiles", "probs", "weather"):
+        source_names = {p.name for p in groups[group]}
+        stale = sorted(p.name for p in (case_root / group).glob("*.json")
+                       if p.name not in source_names)
+        if stale:
+            raise ValueError(f"{group} contains files absent from the export: {stale[0]}")
+
+
+def refresh_current_export(groups: Dict[str, List[Path]], case_root: Path, init: str) -> None:
+    # Validate a snapshot before replacing any current input. The model also
+    # reads prior outlooks from this tree, so keep llm_text and history intact.
+    with TemporaryDirectory(dir=case_root.parent) as temp:
+        staging = Path(temp)
+        for files in groups.values():
+            for source in files:
+                snapshot = staging / source.name
+                shutil.copy2(source, snapshot)
+                try:
+                    if not isinstance(json.loads(snapshot.read_bytes()), dict):
+                        raise ValueError("expected a forecast JSON object")
+                except ValueError as exc:
+                    raise ValueError(f"{source.name}: {exc}") from exc
+        staged = gather_matches(staging, init)
+        check_current_export(staged, case_root, init)
+        for group, files in staged.items():
+            dest = case_root if group == "clustering" else case_root / group
+            dest.mkdir(parents=True, exist_ok=True)
+            for path in files:
+                path.replace(dest / path.name)
+            print(f"    - {group}: refreshed {len(files)} file(s)")
 
 
 def copy_group(
@@ -123,6 +190,10 @@ def main() -> None:
         action="store_true",
         help="Overwrite existing CASE files with source versions.",
     )
+    parser.add_argument(
+        "--require-current", action="store_true",
+        help="Validate and refresh current CASE inputs. Historical inits use normal copy rules.",
+    )
     args = parser.parse_args()
 
     source_dir = Path(args.source).expanduser().resolve()
@@ -152,6 +223,13 @@ def main() -> None:
         case_root.mkdir(parents=True, exist_ok=True)
 
         groups = gather_matches(source_dir, init_str)
+        if args.require_current and init_str == norm_init:
+            try:
+                refresh_current_export(groups, case_root, init_str)
+            except (ValueError, KeyError, TypeError, OSError) as exc:
+                raise SystemExit(f"Incomplete CASE {init_str}: {exc}") from exc
+            continue
+
         if not any(groups.values()):
             print(f"  Warning: no local files matched {init_str}; skipping CASE {case_root.name}")
             continue

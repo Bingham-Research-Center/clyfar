@@ -48,12 +48,18 @@ fi
 
 # Step 1: assemble the CASE bundle the prompt reads from.
 echo "Syncing CASE data for LLM prompt generation..."
-python3 scripts/sync_case_from_local.py \
+sync_options=()
+if [[ -n "${FFION_CHECKOUT:-}" ]]; then sync_options+=(--require-current); fi
+if ! python3 scripts/sync_case_from_local.py \
     --init "$INIT_TIME" \
     --source "$EXPORT_DIR" \
     --target-root "$JSON_TESTS_ROOT" \
     --history 5 \
-    --overwrite || echo "WARNING: CASE sync failed; LLM context may be incomplete"
+    --overwrite "${sync_options[@]}"; then
+    echo "ALERT_LLM_STAGE_FAILED init=$INIT_TIME reason=case_sync_failed"
+    echo "STATUS_LLM_STAGE=FAILED init=$INIT_TIME"
+    exit 1
+fi
 
 # Step 2: texlive for the PDF. CHPC's module system has a broken
 # libreadline.so.6 after restarts, so put the bin dir on PATH directly.
