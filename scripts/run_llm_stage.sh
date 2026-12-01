@@ -78,6 +78,7 @@ else
     unset LLM_SKIP_UPLOAD 2>/dev/null || true
 fi
 
+export CLYFAR_JSON_TESTS_ROOT="$JSON_TESTS_ROOT"
 echo "Running LLM-GENERATE.sh for init $INIT_TIME..."
 LLM_EXIT=0
 "$CLYFAR_DIR/LLM-GENERATE.sh" "$INIT_TIME" || LLM_EXIT=$?
@@ -97,28 +98,35 @@ case $LLM_EXIT in
         ;;
 esac
 
-# Step 3: the outlook must exist and pass content validation before it ships.
+# The generator validates before promoting the outlook and attempting publication.
 if [ ! -f "$OUTLOOK_MD" ]; then
     echo "ALERT_LLM_STAGE_FAILED init=$INIT_TIME reason=outlook_missing"
     echo "STATUS_LLM_STAGE=FAILED init=$INIT_TIME"
     exit 1
 fi
 
-VALIDATOR="$CLYFAR_DIR/scripts/validate_llm_outlook.py"
-if [ ! -f "$VALIDATOR" ]; then
-    echo "ALERT_LLM_STAGE_FAILED init=$INIT_TIME reason=validator_missing"
-    echo "STATUS_LLM_STAGE=FAILED init=$INIT_TIME"
-    exit 1
-fi
+if [[ -z "${FFION_CHECKOUT:-}" ]]; then
+    VALIDATOR="$CLYFAR_DIR/scripts/validate_llm_outlook.py"
+    if [ ! -f "$VALIDATOR" ]; then
+        echo "ALERT_LLM_STAGE_FAILED init=$INIT_TIME reason=validator_missing"
+        echo "STATUS_LLM_STAGE=FAILED init=$INIT_TIME"
+        exit 1
+    fi
 
-echo "Validating outlook content integrity..."
-if ! python3 "$VALIDATOR" "$OUTLOOK_MD"; then
-    echo "ALERT_LLM_STAGE_FAILED init=$INIT_TIME reason=post_generation_validation_failed"
-    echo "STATUS_LLM_STAGE=FAILED init=$INIT_TIME"
-    exit 2
+    echo "Validating outlook content integrity..."
+    if ! python3 "$VALIDATOR" "$OUTLOOK_MD"; then
+        echo "ALERT_LLM_STAGE_FAILED init=$INIT_TIME reason=post_generation_validation_failed"
+        echo "STATUS_LLM_STAGE=FAILED init=$INIT_TIME"
+        exit 2
+    fi
 fi
 
 echo "STATUS_LLM_STAGE=SUCCESS init=$INIT_TIME"
+
+if [[ -n "${FFION_CHECKOUT:-}" ]]; then
+    # The external backend reports PDF generation and publication for this invocation.
+    exit 0
+fi
 
 # LLM-GENERATE.sh already uploads the PDF and the markdown itself (via
 # upload_outlook_to_basinwx). submit_clyfar.sh used to push the PDF a second

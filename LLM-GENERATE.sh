@@ -9,6 +9,7 @@
 #   LLM_QA_FILE         - optional Q&A markdown passed to demo_llm_forecast_template.py
 #   FFION_VERSION       - optional Ffion version override for fixed reforecasts
 #   FFION_MANIFEST      - optional explicit Ffion manifest path
+#   FFION_CHECKOUT      - absolute path to a pinned standalone brc-ffion checkout
 #   CLYFAR_JSON_TESTS_ROOT - optional CASE root override for isolated replays
 #   LLM_PROMPT_TEMPLATE - optional path to override templates/llm/prompt_body.md
 #   LLM_OUTPUT_BASENAME - prefix for the LLM output file (default LLM-OUTLOOK)
@@ -72,6 +73,7 @@ NORM_INIT="$(normalise_init "$INIT")"
 DATE_PART="${NORM_INIT:0:8}"
 HOUR_PART="${NORM_INIT:9:4}"
 JSON_TESTS_ROOT="${CLYFAR_JSON_TESTS_ROOT:-${LLM_JSON_TESTS_ROOT:-$SCRIPT_DIR/data/json_tests}}"
+JSON_TESTS_ROOT="$(realpath -m -- "$JSON_TESTS_ROOT")"
 export CLYFAR_JSON_TESTS_ROOT="$JSON_TESTS_ROOT"
 CASE_DIR="$JSON_TESTS_ROOT/CASE_${DATE_PART}_${HOUR_PART}Z"
 PROMPT_PATH="$CASE_DIR/llm_text/forecast_prompt_${NORM_INIT}.md"
@@ -83,16 +85,6 @@ if [[ ! -d "$CASE_DIR" ]]; then
   exit 1
 fi
 
-echo "STATUS_LLM_GENERATION=START init=$NORM_INIT"
-
-# Warn if Q&A context is active
-if [[ -n "$QA_FILE" ]]; then
-  echo ""
-  echo ">>> Q&A CONTEXT ACTIVE: $QA_FILE"
-  echo ">>> Notes from this file will be used only where relevant."
-  echo ""
-fi
-
 # Generate clustering summary if not present (for ensemble structure context)
 CLUSTERING_FILE="$CASE_DIR/forecast_clustering_summary_${NORM_INIT}.json"
 if [[ ! -f "$CLUSTERING_FILE" ]]; then
@@ -102,6 +94,85 @@ if [[ ! -f "$CLUSTERING_FILE" ]]; then
   else
     echo "  Warning: Could not generate clustering summary (non-fatal)"
   fi
+fi
+
+publish_outlook() {
+  if [[ "$SKIP_UPLOAD" == "1" ]]; then
+    echo "Skipping outlook upload (LLM_SKIP_UPLOAD=1)"
+    echo "STATUS_LLM_UPLOAD_PDF=SKIPPED init=$NORM_INIT reason=LLM_SKIP_UPLOAD"
+    echo "STATUS_LLM_UPLOAD_MARKDOWN=SKIPPED init=$NORM_INIT reason=LLM_SKIP_UPLOAD"
+  elif [[ -n "${DATA_UPLOAD_API_KEY:-}" ]]; then
+    if "$PYTHON_BIN" -c "from export.to_basinwx import upload_outlook_to_basinwx; import sys; sys.exit(0 if upload_outlook_to_basinwx(sys.argv[1]) else 1)" "$PDF_PATH"; then
+      echo "PDF uploaded to BasinWx"
+      echo "STATUS_LLM_UPLOAD_PDF=SUCCESS init=$NORM_INIT path=$PDF_PATH"
+    else
+      echo "Warning: PDF upload failed (non-fatal)" >&2
+      echo "ALERT_LLM_UPLOAD_PDF_FAILED init=$NORM_INIT path=$PDF_PATH" >&2
+      echo "STATUS_LLM_UPLOAD_PDF=FAILED init=$NORM_INIT path=$PDF_PATH" >&2
+    fi
+    if "$PYTHON_BIN" -c "from export.to_basinwx import upload_outlook_to_basinwx; import sys; sys.exit(0 if upload_outlook_to_basinwx(sys.argv[1]) else 1)" "$OUTPUT_PATH"; then
+      echo "Markdown uploaded to BasinWx"
+      echo "STATUS_LLM_UPLOAD_MARKDOWN=SUCCESS init=$NORM_INIT path=$OUTPUT_PATH"
+    else
+      echo "Warning: Markdown upload failed (non-fatal)" >&2
+      echo "ALERT_LLM_UPLOAD_MARKDOWN_FAILED init=$NORM_INIT path=$OUTPUT_PATH" >&2
+      echo "STATUS_LLM_UPLOAD_MARKDOWN=FAILED init=$NORM_INIT path=$OUTPUT_PATH" >&2
+    fi
+  else
+    echo "Skipping outlook upload (DATA_UPLOAD_API_KEY not set)"
+    echo "STATUS_LLM_UPLOAD_PDF=SKIPPED init=$NORM_INIT reason=missing_api_key"
+    echo "STATUS_LLM_UPLOAD_MARKDOWN=SKIPPED init=$NORM_INIT reason=missing_api_key"
+  fi
+}
+
+if [[ -n "${FFION_CHECKOUT:-}" ]]; then
+  if [[ "$FFION_CHECKOUT" != /* || ! -f "$FFION_CHECKOUT/ffion/__main__.py" ]] ||
+      ! ffion_commit="$(git -C "$FFION_CHECKOUT" rev-parse HEAD)"; then
+    echo "ALERT_LLM_BACKEND_FAILED init=$NORM_INIT reason=invalid_ffion_checkout" >&2
+    exit 1
+  fi
+
+  ffion_args=(run "$NORM_INIT" --cases-root "$JSON_TESTS_ROOT"
+    --max-retries "${LLM_MAX_RETRIES:-1}" --caller-publishes)
+  if [[ -n "$FFION_MANIFEST" ]]; then
+    if [[ "$FFION_MANIFEST" != "~/"* ]]; then
+      FFION_MANIFEST="$(realpath -m -- "$FFION_MANIFEST")"
+    fi
+    ffion_args+=(--manifest "$FFION_MANIFEST")
+  fi
+  for setting in LLM_QA_FILE LLM_BIAS_FILE LLM_PROMPT_TEMPLATE; do
+    value="${!setting:-}"
+    if [[ -n "$value" && "$value" != "~/"* ]]; then
+      export "$setting=$(realpath -m -- "$value")"
+    fi
+  done
+
+  echo "STATUS_LLM_BACKEND=EXTERNAL init=$NORM_INIT commit=$ffion_commit"
+  result=0
+  (cd "$FFION_CHECKOUT" && "$PYTHON_BIN" -m ffion "${ffion_args[@]}") || result=$?
+  case "$result" in
+    0)
+      PDF_PATH="${OUTPUT_PATH%.md}.pdf"
+      if [[ ! -s "$OUTPUT_PATH" || ! -s "$PDF_PATH" ]]; then
+        echo "ALERT_LLM_BACKEND_FAILED init=$NORM_INIT reason=missing_outlook_artifact" >&2
+        exit 1
+      fi
+      publish_outlook
+      ;;
+    3) ;;  # PDF failed. Preserve legacy nonfatal behavior and skip publication.
+    *) exit "$result" ;;
+  esac
+  exit 0
+fi
+
+echo "STATUS_LLM_GENERATION=START init=$NORM_INIT"
+
+# Warn if Q&A context is active
+if [[ -n "$QA_FILE" ]]; then
+  echo ""
+  echo ">>> Q&A CONTEXT ACTIVE: $QA_FILE"
+  echo ">>> Notes from this file will be used only where relevant."
+  echo ""
 fi
 
 if [[ "$RENDER_PROMPT" == "1" ]]; then
@@ -354,32 +425,7 @@ if [[ -f "$OUTPUT_PATH" && -s "$OUTPUT_PATH" ]]; then
     echo "PDF generated: $PDF_PATH"
     echo "STATUS_LLM_PDF_GENERATION=SUCCESS init=$NORM_INIT pdf=$PDF_PATH"
     # Upload PDF and markdown to BasinWx API
-    if [[ "$SKIP_UPLOAD" == "1" ]]; then
-      echo "Skipping outlook upload (LLM_SKIP_UPLOAD=1)"
-      echo "STATUS_LLM_UPLOAD_PDF=SKIPPED init=$NORM_INIT reason=LLM_SKIP_UPLOAD"
-      echo "STATUS_LLM_UPLOAD_MARKDOWN=SKIPPED init=$NORM_INIT reason=LLM_SKIP_UPLOAD"
-    elif [[ -n "${DATA_UPLOAD_API_KEY:-}" ]]; then
-      if "$PYTHON_BIN" -c "from export.to_basinwx import upload_outlook_to_basinwx; exit(0 if upload_outlook_to_basinwx('$PDF_PATH') else 1)"; then
-        echo "PDF uploaded to BasinWx"
-        echo "STATUS_LLM_UPLOAD_PDF=SUCCESS init=$NORM_INIT path=$PDF_PATH"
-      else
-        echo "Warning: PDF upload failed (non-fatal)" >&2
-        echo "ALERT_LLM_UPLOAD_PDF_FAILED init=$NORM_INIT path=$PDF_PATH" >&2
-        echo "STATUS_LLM_UPLOAD_PDF=FAILED init=$NORM_INIT path=$PDF_PATH" >&2
-      fi
-      if "$PYTHON_BIN" -c "from export.to_basinwx import upload_outlook_to_basinwx; exit(0 if upload_outlook_to_basinwx('$OUTPUT_PATH') else 1)"; then
-        echo "Markdown uploaded to BasinWx"
-        echo "STATUS_LLM_UPLOAD_MARKDOWN=SUCCESS init=$NORM_INIT path=$OUTPUT_PATH"
-      else
-        echo "Warning: Markdown upload failed (non-fatal)" >&2
-        echo "ALERT_LLM_UPLOAD_MARKDOWN_FAILED init=$NORM_INIT path=$OUTPUT_PATH" >&2
-        echo "STATUS_LLM_UPLOAD_MARKDOWN=FAILED init=$NORM_INIT path=$OUTPUT_PATH" >&2
-      fi
-    else
-      echo "Skipping outlook upload (DATA_UPLOAD_API_KEY not set)"
-      echo "STATUS_LLM_UPLOAD_PDF=SKIPPED init=$NORM_INIT reason=missing_api_key"
-      echo "STATUS_LLM_UPLOAD_MARKDOWN=SKIPPED init=$NORM_INIT reason=missing_api_key"
-    fi
+    publish_outlook
   else
     echo "Warning: PDF generation failed (non-fatal)" >&2
     echo "ALERT_LLM_PDF_GENERATION_FAILED init=$NORM_INIT pdf=$PDF_PATH" >&2
