@@ -14,10 +14,11 @@ def test_llm_generate_exposes_machine_parseable_status_markers():
     assert "scripts/validate_llm_outlook.py" in script
 
 
-def test_submit_script_exposes_stage_and_push_markers():
-    script = (REPO_ROOT / "scripts" / "submit_clyfar.sh").read_text(encoding="utf-8")
+def test_submit_script_calls_the_outlook_stage_with_status_markers():
+    submit = (REPO_ROOT / "scripts" / "submit_clyfar.sh").read_text(encoding="utf-8")
+    stage = (REPO_ROOT / "scripts" / "run_llm_stage.sh").read_text(encoding="utf-8")
 
-    assert "STATUS_FORECAST_EXPORT=" in script
-    assert "STATUS_LLM_STAGE=" in script
-    assert "STATUS_SUBMIT_LLM_PDF_PUSH=" in script
-    assert "ALERT_LLM_STAGE_FAILED" in script
+    assert "STATUS_FORECAST_EXPORT=" in submit
+    assert "scripts/run_llm_stage.sh" in submit
+    assert "STATUS_LLM_STAGE=" in stage
+    assert "ALERT_LLM_STAGE_FAILED" in stage
