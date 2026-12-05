@@ -35,10 +35,11 @@ Observations, road forecasts and HRRR each have their own cadence.
    roots on the cron host. Back up the crontab before an approved change.
 2. Run the upload-disabled compute-node smoke in [README.md](README.md).
    Check the member files and initialization. A smoke covers only part of a cycle.
-3. Agree which job owns GEFS meteograms during winter. Review the plots-only
-   entry alongside the seasonal entry to avoid duplicate work and writes.
-   Activate the agreed cadence using the existing submit wrapper, then read
-   back the live entries.
+3. Keep the legacy plots-only entry disabled. It uploads the five GEFS PNGs
+   that the seasonal exporter now keeps on disk. The weather page uses the
+   GEFS percentile and member JSON. At season end, check those products on
+   both hosts when handing off to the year-round GEFS producer. Read back
+   the live entries after a seasonal schedule change.
 4. For the first cycle match the initialization across the job’s `.out` and
    `.err`, `STATUS_FORECAST_EXPORT`, `STATUS_LLM_STAGE`, and the per-host
    upload receipts. Retries and downstream warnings can accompany a clean
