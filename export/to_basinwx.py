@@ -29,6 +29,7 @@ from datetime import datetime
 from typing import Dict, Optional, List
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from fnmatch import fnmatch
 
 import pandas as pd
 import numpy as np
@@ -940,6 +941,17 @@ def upload_json_to_basinwx(filepath: str, data_type: str = "forecasts") -> bool:
     return _upload_to_basinwx(filepath, data_type)
 
 
+#: Figures written each run but no longer uploaded. The five GEFS weather meteograms
+#: (snow, mslp, wind, solar, temp): the website draws those charts itself from
+#: forecast_gefs_weather_* since 2.1.0 and reads no PNG (its ask P20, 2026-12-05).
+#: They are still saved to disk; the ozone meteograms and heatmaps still go.
+UNSENT_FIGURE_PATTERNS = ("meteogram_UB-repr_*_GEFS.png",)
+
+
+def _is_unsent_figure(filename: str) -> bool:
+    return any(fnmatch(filename, pattern) for pattern in UNSENT_FIGURE_PATTERNS)
+
+
 def export_figures_to_basinwx(
     fig_root: str,
     init_dt: datetime,
@@ -953,7 +965,8 @@ def export_figures_to_basinwx(
 
     Looks for figures in:
     - {fig_root}/heatmap/*.png (heatmaps)
-    - {fig_root}/meteograms/*.png (new standard location)
+    - {fig_root}/meteograms/*.png (new standard location; the GEFS weather
+      meteograms there are not sent, see UNSENT_FIGURE_PATTERNS)
     - {fig_root}/{YYYYMMDD_HHZ}/*.png (legacy dated subdirs)
     - {fig_root}/*.png (root fallback)
 
@@ -1012,6 +1025,8 @@ def export_figures_to_basinwx(
         if os.path.isdir(mdir):
             for f in os.listdir(mdir):
                 if f.endswith('.png') and 'meteogram' in f.lower() and f not in seen_files:
+                    if _is_unsent_figure(f):
+                        continue
                     if matches_init_time(f):
                         fpath = os.path.join(mdir, f)
                         results["meteograms"].append(fpath)
