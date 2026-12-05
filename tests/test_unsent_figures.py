@@ -1,43 +1,46 @@
-"""The five GEFS weather meteograms are written but no longer uploaded (website P20).
-
-The website has drawn those charts itself from ``forecast_gefs_weather_*`` since 2.1.0
-and reads no PNG. Everything else `export_figures_to_basinwx` sweeps still goes.
-"""
+"""BasinWx draws the five GEFS weather charts from JSON (P20)."""
 
 from datetime import datetime
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
-# to_basinwx pulls in pandas/numpy/brc_tools; skip cleanly where they are absent.
-to_basinwx = pytest.importorskip(
-    "export.to_basinwx",
-    reason="requires the full clyfar runtime (pandas, numpy, brc_tools)",
-)
-
-INIT = datetime(2026, 12, 5, 12)
-STAMP = "20261205-1200"
-GEFS_WEATHER = [f"meteogram_UB-repr_{v}_{STAMP}_GEFS.png" for v in ("snow", "mslp", "wind", "solar", "temp")]
+pytest.importorskip("brc_tools.download.push_data")
+from export import to_basinwx
 
 
-def _touch(root: Path, subdir: str, name: str) -> None:
-    (root / subdir).mkdir(parents=True, exist_ok=True)
-    (root / subdir / name).write_bytes(b"png")
+def test_upload_excludes_only_the_five_weather_pngs(tmp_path, monkeypatch):
+    init = datetime(2026, 12, 5, 12)
+    stamp = "20261205-1200"
+    dated_dir = "20261205_1200Z"
+    weather_files = [
+        tmp_path / subdir / f"meteogram_UB-repr_{variable}_{stamp}_GEFS.png"
+        for variable, subdir in (
+            ("temp", "meteograms"), ("snow", "."), ("wind", dated_dir),
+            ("solar", "optim_pessim"), ("mslp", "heatmap"),
+        )
+    ]
+    ozone_member = tmp_path / "optim_pessim" / f"meteogram_UB-pc_ozone_{stamp}_clyfar003.png"
+    ozone_gefs = tmp_path / "meteograms" / f"meteogram_UB-repr_ozone_{stamp}_GEFS.png"
+    heatmap = tmp_path / "heatmap" / f"heatmap_UB-dailymax_ozone_{stamp}_clyfar003.png"
+    old_heatmap = tmp_path / "heatmap" / "heatmap_UB-dailymax_ozone_20261205-0600_clyfar003.png"
+    for path in [*weather_files, ozone_member, ozone_gefs, heatmap, old_heatmap]:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
 
+    hosts = ["https://primary.invalid", "https://mirror.invalid"]
+    monkeypatch.setenv("BASINWX_API_URLS", ",".join(hosts))
+    monkeypatch.setenv("DATA_UPLOAD_API_KEY", "test-key")
+    send = Mock(return_value=True)
+    monkeypatch.setattr(to_basinwx, "_upload_single_png", send)
 
-def test_gefs_weather_meteograms_are_not_collected(tmp_path):
-    for name in GEFS_WEATHER:
-        _touch(tmp_path, "meteograms", name)
-    _touch(tmp_path, "optim_pessim", f"meteogram_UB-pc_ozone_{STAMP}_clyfar003.png")
-    _touch(tmp_path, "heatmap", f"heatmap_UB-dailymax_ozone_{STAMP}_clyfar003.png")
+    found = to_basinwx.export_figures_to_basinwx(str(tmp_path), init, upload=True)
 
-    found = to_basinwx.export_figures_to_basinwx(str(tmp_path), INIT, upload=False)
-
-    assert [Path(p).name for p in found["meteograms"]] == [f"meteogram_UB-pc_ozone_{STAMP}_clyfar003.png"]
-    assert [Path(p).name for p in found["heatmaps"]] == [f"heatmap_UB-dailymax_ozone_{STAMP}_clyfar003.png"]
-
-
-def test_the_rule_names_only_the_gefs_weather_meteograms():
-    assert all(to_basinwx._is_unsent_figure(name) for name in GEFS_WEATHER)
-    assert not to_basinwx._is_unsent_figure(f"meteogram_UB-pc_ozone_{STAMP}_clyfar003.png")
-    assert not to_basinwx._is_unsent_figure(f"heatmap_UB-poss_ozone_{STAMP}_clyfar003.png")
+    assert {Path(path) for path in found["meteograms"]} == {ozone_member, ozone_gefs}
+    assert found["heatmaps"] == [str(heatmap)]
+    assert sorted((args[2], Path(args[0])) for args, _ in send.call_args_list) == sorted(
+        (f"{host}/api/upload/images", path)
+        for host in hosts for path in (heatmap, ozone_member, ozone_gefs)
+    )
+    assert all(path.is_file() for path in weather_files)

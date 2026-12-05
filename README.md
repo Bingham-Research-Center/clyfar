@@ -13,9 +13,10 @@ frozen forecast system is Clyfar 1.0.7 with Ffion 1.1.4.
 | Publish the forecast | `scripts/push_clyfar_products.py` | BasinWx JSON, images and local CASE inputs for Ffion |
 | Generate the outlook | `scripts/run_llm_stage.sh` | Ffion text and PDF linked from BasinWx |
 
-The plots-only job, `scripts/submit_gefs_plots.sh`, can run while winter
-ozone forecasting is paused. Observations, HRRR and road feeds have their
-own schedules. A fresh map on the website tells you about that feed only.
+Keep the legacy plots-only job, `scripts/submit_gefs_plots.sh`, disabled.
+The weather page reads the GEFS percentile and member JSON. Observations,
+HRRR and road feeds have their own schedules. A fresh map on the website
+tells you about that feed only.
 
 ## First steps on CHPC
 
