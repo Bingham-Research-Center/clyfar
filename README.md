@@ -40,6 +40,16 @@ For a new environment, start with [environment setup](docs/setup_conda.md).
 For seasonal startup, follow the [operator runbook](HIBERNATION.md). It covers
 cron, the Slurm logs and checking the same forecast on both website hosts.
 
+**Logs on CHPC.** Each forecast job writes `~/logs/basinwx/clyfar_<jobid>.out` and
+`.err`. Nothing is deleted, but a weekly job in `brc-data-ops` gzips the ones older
+than 30 days where they lie: read an old one with `zless` or `zgrep`. The submit log
+(`~/logs/clyfar_submit.log`) is set aside weekly as `clyfar_submit.log-YYYYMMDD` and
+26 weeks are kept. How it works:
+[brc-data-ops README, "Logs"](https://github.com/Bingham-Research-Center/brc-data-ops#logs).
+
+`scripts/push_gefs_weather.py` writes the GEFS weather JSON for the website without
+an ozone run, for the months the forecast is paused. `brc-data-ops` schedules it.
+
 ## Find the right workflow
 
 - **Historical replay** uses `scripts/run_winter_replay.py`. Resume from the
