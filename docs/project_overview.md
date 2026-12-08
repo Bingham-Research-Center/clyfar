@@ -30,9 +30,8 @@ BasinWx JSON, and can generate a Ffion narrative outlook.
   forecast initialization time.
 - `scripts/run_winter_replay.py` owns replay manifests, quicklooks, ledger
   updates, validation, and durable resume behavior.
-- Ffion prompt, bias, QA, and bundle selection are versioned under
-  `templates/llm/`; `utils/versioning.py` and `utils/ffion_bundle.py` resolve the
-  active contract.
+- The standalone Ffion runtime resolves its versioned prompt, bias, and QA
+  bundle. Clyfar retains the bundled `templates/llm/` for historical runs.
 
 ## New-work boundaries
 
@@ -41,7 +40,7 @@ tree. Use one branch and external worktree per lane.
 
 | Lane | Owner and stable interface | Boundary |
 |---|---|---|
-| Ffion | The standalone `brc-ffion` checkout contains prompting, bundle resolution, narrative validation, and LLM/PDF execution. Clyfar owns the versioned CASE inputs and forecast provenance. | During migration, `FFION_MANIFEST` is the compatibility seam. Do not remove the bundled Ffion path until an external bundle produces parity on fixed CASE fixtures. |
+| Ffion | The standalone `brc-ffion` checkout owns prompting, bundle resolution, narrative validation, summaries, and LLM/PDF execution. | Clyfar prepares the CASE and publishes validated outlooks via the shared brc-tools transport. |
 | Evaluation | The forecast-verification-scorecard manuscript owns the equations and reference evaluator. Clyfar supplies raw member forecasts and provenance. The five-winter evaluation pairs them with observations. | Do not depend on the current `../possverif` prototype. Follow `verif/README.md` and pin the exact scorecard source used. |
 | Optimisation | Treatment branches may change rules, membership functions, add a pseudo-lapse-rate input, or correct upstream predictors. | Preserve `fis/v0p9.py` as the control. Each treatment must emit the same forecast contract and retain raw plus transformed predictors. |
 
@@ -59,12 +58,24 @@ scenario clustering, replay bookkeeping, and the Slurm integration adapter.
 split at the completed CASE/clustering-summary contract rather than copied
 whole into both repositories.
 
-Perform the extraction from a clone or filtered history, not by deleting the
-live Clyfar path first. The migration gate is parity on fixed external CASE
-fixtures for resolved bundle identity and hashes, rendered prompt, validator
-result, exit codes, and stage markers. Generated LLM prose is not a byte-stable
-parity target. Keep the bundled implementation until the external CLI passes
-that gate and the operational wrapper can select it explicitly.
+The standalone runtime passed fixed-CASE parity against Clyfar `v1.0.7`.
+Set `FFION_CHECKOUT` to the absolute path of a clean, pinned brc-ffion
+`v1.1.5` checkout to select it from `scripts/run_llm_stage.sh` or
+`scripts/run_llm_outlook.sh`. The adapter records the checkout commit and uses
+the standalone active bundle (currently `1.1.4`). `FFION_MANIFEST` still
+selects an explicit manifest. An unset `FFION_CHECKOUT` selects the bundled
+path for existing deployments and historical replays.
+
+Try the standalone backend on a disposable CASE root before a seasonal switch.
+Confirm `STATUS_LLM_BACKEND=EXTERNAL`, `STATUS_LLM_GENERATION=SUCCESS`, and
+`STATUS_LLM_PDF_GENERATION=SUCCESS` for the same initialization.
+
+```bash
+CLYFAR_DIR="$PWD" \
+FFION_CHECKOUT=/absolute/path/to/brc-ffion \
+CLYFAR_JSON_TESTS_ROOT=/path/to/disposable/cases \
+LLM_SKIP_UPLOAD=1 scripts/run_llm_stage.sh YYYYMMDDHH
+```
 
 ## Versions, tags, and experiment identity
 

@@ -67,6 +67,7 @@ Options:
 
 Environment:
   CLYFAR_JSON_TESTS_ROOT  CASE root; default: $HOME/basinwx-data/clyfar/json_tests
+  FFION_CHECKOUT          Absolute path to a pinned standalone brc-ffion checkout
   EXPORT_DIR              BasinWx export JSON root; default: $HOME/basinwx-data/clyfar/basinwx_export
 EOF
     exit "$exit_code"
@@ -160,6 +161,7 @@ process_init() {
     local case_dir="$DATA_ROOT/CASE_$norm_init"
     local outlook_file="$case_dir/llm_text/LLM-OUTLOOK-$norm_init.md"
     local validator="$CLYFAR_DIR/scripts/validate_llm_outlook.py"
+    local qa_script="${FFION_CHECKOUT:-$CLYFAR_DIR}/scripts/set_llm_qa.sh"
 
     echo ""
     echo "================================================================"
@@ -175,12 +177,17 @@ process_init() {
     check_export_for_init "$norm_init" || return 1
 
     echo "Syncing CASE data (history=$history)..."
-    python3 scripts/sync_case_from_local.py \
+    local sync_options=()
+    if [[ -n "${FFION_CHECKOUT:-}" ]]; then sync_options+=(--require-current); fi
+    if ! python3 scripts/sync_case_from_local.py \
         --init "$init_time" \
         --source "$EXPORT_DIR" \
         --target-root "$DATA_ROOT" \
         --history "$history" \
-        --overwrite
+        --overwrite "${sync_options[@]}"; then
+        echo "CASE sync failed for $norm_init" >&2
+        return 1
+    fi
 
     echo "CASE layout:"
     verify_case_layout "$case_dir"
@@ -210,27 +217,32 @@ process_init() {
         export LLM_SKIP_UPLOAD=1
     fi
 
-    if [[ "$with_qa" == "true" && -f "$CLYFAR_DIR/scripts/set_llm_qa.sh" ]]; then
+    if [[ "$with_qa" == "true" && -f "$qa_script" ]]; then
         echo "Enabling Q&A context via scripts/set_llm_qa.sh"
         if [[ -n "$qa_file_override" ]]; then
-            source "$CLYFAR_DIR/scripts/set_llm_qa.sh" --qa-file "$qa_file_override" 2>/dev/null || true
+            source "$qa_script" --qa-file "$qa_file_override" 2>/dev/null || true
         elif [[ -n "$ffion_manifest" ]]; then
-            source "$CLYFAR_DIR/scripts/set_llm_qa.sh" --ffion-manifest "$ffion_manifest" 2>/dev/null || true
+            source "$qa_script" --ffion-manifest "$(realpath -m -- "$ffion_manifest")" 2>/dev/null || true
         elif [[ -n "$ffion_version" ]]; then
-            source "$CLYFAR_DIR/scripts/set_llm_qa.sh" --ffion-version "$ffion_version" 2>/dev/null || true
+            source "$qa_script" --ffion-version "$ffion_version" 2>/dev/null || true
         else
-            source "$CLYFAR_DIR/scripts/set_llm_qa.sh" 2>/dev/null || true
+            # Give source an argument list so it does not inherit process_init arguments.
+            source "$qa_script" --ffion-version "" 2>/dev/null || true
         fi
     elif [[ -n "$qa_file_override" ]]; then
         export LLM_QA_FILE="$qa_file_override"
     fi
 
     echo "Running LLM-GENERATE.sh (LLM_MAX_RETRIES=$LLM_MAX_RETRIES, upload=$upload_enabled)..."
-    "$CLYFAR_DIR/LLM-GENERATE.sh" "$init_time"
+    "$CLYFAR_DIR/LLM-GENERATE.sh" "$init_time" || return $?
 
     if [[ ! -s "$outlook_file" ]]; then
         echo -e "${RED}ERROR:${NC} Outlook missing or empty after generation: $outlook_file"
         return 1
+    fi
+
+    if [[ -n "${FFION_CHECKOUT:-}" ]]; then
+        return 0  # Standalone Ffion validated the outlook before promotion.
     fi
 
     if [[ ! -f "$validator" ]]; then

@@ -18,6 +18,9 @@ The weather page reads the GEFS percentile and member JSON. Observations,
 HRRR and road feeds have their own schedules. A fresh map on the website
 tells you about that feed only.
 
+Set `FFION_CHECKOUT` to select a pinned standalone runtime for the outlook
+stage. See the [Ffion adapter setup](docs/project_overview.md#ffion-migration-map).
+
 ## First steps on CHPC
 
 From this checkout, activate the maintained Python environment and run a

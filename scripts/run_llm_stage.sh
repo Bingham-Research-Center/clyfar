@@ -12,8 +12,9 @@
 #   LLM_SKIP_UPLOAD=1 scripts/run_llm_stage.sh YYYYMMDDHH   # generate only
 #
 # Exit codes:
-#   0  outlook generated, validated and (unless skipped) uploaded
+#   0  outlook generated and validated. Publication status is reported separately.
 #   2  generated but failed validation -- the outlook is NOT uploaded
+#   3  standalone Ffion validated the markdown, but PDF generation failed
 #   1  generation itself failed
 #
 # John Lawson & Claude, August 2026
@@ -47,12 +48,18 @@ fi
 
 # Step 1: assemble the CASE bundle the prompt reads from.
 echo "Syncing CASE data for LLM prompt generation..."
-python3 scripts/sync_case_from_local.py \
+sync_options=()
+if [[ -n "${FFION_CHECKOUT:-}" ]]; then sync_options+=(--require-current); fi
+if ! python3 scripts/sync_case_from_local.py \
     --init "$INIT_TIME" \
     --source "$EXPORT_DIR" \
     --target-root "$JSON_TESTS_ROOT" \
     --history 5 \
-    --overwrite || echo "WARNING: CASE sync failed; LLM context may be incomplete"
+    --overwrite "${sync_options[@]}"; then
+    echo "ALERT_LLM_STAGE_FAILED init=$INIT_TIME reason=case_sync_failed"
+    echo "STATUS_LLM_STAGE=FAILED init=$INIT_TIME"
+    exit 1
+fi
 
 # Step 2: texlive for the PDF. CHPC's module system has a broken
 # libreadline.so.6 after restarts, so put the bin dir on PATH directly.
@@ -78,6 +85,7 @@ else
     unset LLM_SKIP_UPLOAD 2>/dev/null || true
 fi
 
+export CLYFAR_JSON_TESTS_ROOT="$JSON_TESTS_ROOT"
 echo "Running LLM-GENERATE.sh for init $INIT_TIME..."
 LLM_EXIT=0
 "$CLYFAR_DIR/LLM-GENERATE.sh" "$INIT_TIME" || LLM_EXIT=$?
@@ -90,6 +98,11 @@ case $LLM_EXIT in
         echo "STATUS_LLM_STAGE=FAILED init=$INIT_TIME"
         exit 2
         ;;
+    3)
+        echo "ALERT_LLM_STAGE_FAILED init=$INIT_TIME exit=$LLM_EXIT reason=pdf_generation_failed"
+        echo "STATUS_LLM_STAGE=FAILED init=$INIT_TIME"
+        exit 3
+        ;;
     *)
         echo "ALERT_LLM_STAGE_FAILED init=$INIT_TIME exit=$LLM_EXIT reason=generator_failed"
         echo "STATUS_LLM_STAGE=FAILED init=$INIT_TIME"
@@ -97,28 +110,35 @@ case $LLM_EXIT in
         ;;
 esac
 
-# Step 3: the outlook must exist and pass content validation before it ships.
+# The generator validates before promoting the outlook and attempting publication.
 if [ ! -f "$OUTLOOK_MD" ]; then
     echo "ALERT_LLM_STAGE_FAILED init=$INIT_TIME reason=outlook_missing"
     echo "STATUS_LLM_STAGE=FAILED init=$INIT_TIME"
     exit 1
 fi
 
-VALIDATOR="$CLYFAR_DIR/scripts/validate_llm_outlook.py"
-if [ ! -f "$VALIDATOR" ]; then
-    echo "ALERT_LLM_STAGE_FAILED init=$INIT_TIME reason=validator_missing"
-    echo "STATUS_LLM_STAGE=FAILED init=$INIT_TIME"
-    exit 1
-fi
+if [[ -z "${FFION_CHECKOUT:-}" ]]; then
+    VALIDATOR="$CLYFAR_DIR/scripts/validate_llm_outlook.py"
+    if [ ! -f "$VALIDATOR" ]; then
+        echo "ALERT_LLM_STAGE_FAILED init=$INIT_TIME reason=validator_missing"
+        echo "STATUS_LLM_STAGE=FAILED init=$INIT_TIME"
+        exit 1
+    fi
 
-echo "Validating outlook content integrity..."
-if ! python3 "$VALIDATOR" "$OUTLOOK_MD"; then
-    echo "ALERT_LLM_STAGE_FAILED init=$INIT_TIME reason=post_generation_validation_failed"
-    echo "STATUS_LLM_STAGE=FAILED init=$INIT_TIME"
-    exit 2
+    echo "Validating outlook content integrity..."
+    if ! python3 "$VALIDATOR" "$OUTLOOK_MD"; then
+        echo "ALERT_LLM_STAGE_FAILED init=$INIT_TIME reason=post_generation_validation_failed"
+        echo "STATUS_LLM_STAGE=FAILED init=$INIT_TIME"
+        exit 2
+    fi
 fi
 
 echo "STATUS_LLM_STAGE=SUCCESS init=$INIT_TIME"
+
+if [[ -n "${FFION_CHECKOUT:-}" ]]; then
+    # The external backend reports PDF generation and publication for this invocation.
+    exit 0
+fi
 
 # LLM-GENERATE.sh already uploads the PDF and the markdown itself (via
 # upload_outlook_to_basinwx). submit_clyfar.sh used to push the PDF a second
