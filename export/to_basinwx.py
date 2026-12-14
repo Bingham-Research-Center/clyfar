@@ -948,12 +948,13 @@ def export_figures_to_basinwx(
     max_workers: int = 8,
     json_tests_root: Optional[str] = None
 ) -> Dict[str, List[str]]:
-    """Export heatmap and meteogram PNGs, plus LLM outlook PDFs, to BasinWx.
+    """Export meteogram PNGs, plus LLM outlook PDFs, to BasinWx.
 
     Only uploads files matching the current init_dt to avoid re-uploading old runs.
+    Heatmap PNGs ({fig_root}/heatmap/) stay on disk and are not sent (website P39), nor are
+    the five GEFS weather meteograms (P20): BasinWx draws both from the JSON.
 
     Looks for figures in:
-    - {fig_root}/heatmap/*.png (heatmaps)
     - {fig_root}/meteograms/*.png (new standard location)
     - {fig_root}/{YYYYMMDD_HHZ}/*.png (legacy dated subdirs)
     - {fig_root}/*.png (root fallback)
@@ -994,14 +995,10 @@ def export_figures_to_basinwx(
             and filename not in local_weather_pngs
         )
 
-    # Collect heatmap PNGs from {fig_root}/heatmap/
-    heatmap_dir = os.path.join(fig_root, "heatmap")
-    if os.path.isdir(heatmap_dir):
-        for f in os.listdir(heatmap_dir):
-            if should_send_png(f):
-                fpath = os.path.join(heatmap_dir, f)
-                results["heatmaps"].append(fpath)
-                all_pngs.append(fpath)
+    # Heatmap PNGs are not sent (website P39, John, 2026-12-14). BasinWx draws the ozone
+    # heatmaps from forecast_possibility_heatmap_* JSON and has read no heatmap PNG since its
+    # 2.2.0; the 62 a run were about 19 MB a day to each host. They stay in
+    # {fig_root}/heatmap/, and results["heatmaps"] stays empty so callers' counts read 0.
 
     # Collect meteogram PNGs from multiple locations
     meteogram_dirs = [
