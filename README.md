@@ -1,9 +1,11 @@
 # Clyfar
 
+**Experimental branch.** [Build and inspect a 1.1.0-rc.1 comparison](docs/BACKGROUND-PILOT.md) from archived members on CHPC. This branch retains a 1.0.8 control. Never use this checkout for operational submissions.
+
 Clyfar forecasts winter ozone in Utah’s Uinta Basin. For each GEFS ensemble
 member, it reduces snow, pressure, wind and sunlight to basin values, then
 applies fuzzy rules to estimate which ozone categories are possible. The
-operational release is **Clyfar 1.0.8** with FIS `v0p9` and bundled Ffion
+control on this branch is **Clyfar 1.0.8** with FIS `v0p9` and bundled Ffion
 1.1.4. See [release methods](docs/RELEASES.md) for extended solar radiation,
 snow initialization, the grid transition, the simulation cache fix and the
 December 1 paper baseline.
