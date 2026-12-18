@@ -3,6 +3,19 @@
 The [1.1.0 seasonal background comparison](EXPERIMENTS.md) runs separately
 on archived members and has no effect on these releases.
 
+## 1.0.10 hotfix
+
+Issue [#31](https://github.com/Bingham-Research-Center/clyfar/issues/31) adds
+a bounded persistence step to operational ozone inference to reduce abrupt
+step-to-step oscillation around late-December episodes. In
+`run_gefs_clyfar.py`, each member's inferred ozone percentiles and category
+possibilities are blended with the previous inferred step using
+`CLYFAR_OZONE_PERSISTENCE_ALPHA` (default `0.75`, clipped to `[0, 1]`).
+
+This keeps the first computed ozone step unchanged and preserves output
+schema and category naming. It does not modify `fis/v0p9.py` membership
+functions or rules.
+
 ## 1.0.9
 
 [PR 26](https://github.com/Bingham-Research-Center/clyfar/pull/26) bounds GEFS

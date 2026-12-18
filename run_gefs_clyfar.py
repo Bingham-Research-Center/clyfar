@@ -101,6 +101,7 @@ L = Lookup()
 clyfar = Clyfar()
 
 DEFAULT_GEFS_MEMBER_COUNT = 30
+DEFAULT_OZONE_PERSISTENCE_ALPHA = 0.75
 
 # TODO - DYNAMIC PATHS
 # clyfar_data_root = './data/clyfar_output'
@@ -717,6 +718,13 @@ def run_singlemember_inference(init_dt: datetime.datetime, member, percentiles,
         except KeyError:
             return np.nan
 
+    persistence_alpha = float(
+        os.getenv("CLYFAR_OZONE_PERSISTENCE_ALPHA", str(DEFAULT_OZONE_PERSISTENCE_ALPHA))
+    )
+    persistence_alpha = float(np.clip(persistence_alpha, 0.0, 1.0))
+    prev_pc: Dict[int | float, float] = {}
+    prev_poss: Dict[str, float] = {}
+
     for nt, dt in enumerate(indices):
         if nt == 0:
             print("Solar radiation is unavailable for first time.")
@@ -781,10 +789,28 @@ def run_singlemember_inference(init_dt: datetime.datetime, member, percentiles,
             percentiles=percentiles)
 
         for pct in percentiles:
-            output_df.loc[dt, f'ozone_{pct}pc'] = pc_dict[pct]
+            raw_value = pc_dict[pct]
+            prev_value = prev_pc.get(pct)
+            if np.isfinite(raw_value) and prev_value is not None and np.isfinite(prev_value):
+                smoothed_value = (persistence_alpha * raw_value
+                                  + (1.0 - persistence_alpha) * prev_value)
+            else:
+                smoothed_value = raw_value
+            output_df.loc[dt, f'ozone_{pct}pc'] = smoothed_value
+            if np.isfinite(smoothed_value):
+                prev_pc[pct] = float(smoothed_value)
 
         for cat in poss_df.index:
-            output_df.loc[dt, cat] = poss_df.loc[cat].values
+            raw_value = float(poss_df.at[cat, 'possibility'])
+            prev_value = prev_poss.get(cat)
+            if np.isfinite(raw_value) and prev_value is not None and np.isfinite(prev_value):
+                smoothed_value = (persistence_alpha * raw_value
+                                  + (1.0 - persistence_alpha) * prev_value)
+            else:
+                smoothed_value = raw_value
+            output_df.loc[dt, cat] = smoothed_value
+            if np.isfinite(smoothed_value):
+                prev_poss[cat] = float(smoothed_value)
 
         poss_records.append(poss_df['possibility'].to_dict())
 
