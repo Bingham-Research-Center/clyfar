@@ -1,5 +1,5 @@
 # Clyfar Project Overview
-Date updated: 2026-11-19
+Date updated: 2026-12-17
 
 Clyfar produces wintertime ozone guidance for the Uinta Basin from GEFS
 forecast inputs. It reduces ensemble weather fields to basin-representative
@@ -67,6 +67,10 @@ parity target. Keep the bundled implementation until the external CLI passes
 that gate and the operational wrapper can select it explicitly.
 
 ## Versions, tags, and experiment identity
+
+[Release methods](RELEASES.md) records predictor changes and which inputs to
+use for the December 1 control. A producer patch can affect ozone forecasts
+even when the fuzzy inference source is unchanged.
 
 - Clyfar releases use annotated `vX.Y.Z` tags. While Ffion remains bundled,
   its compatibility releases retain annotated `ffion-vX.Y.Z` tags.

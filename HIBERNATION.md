@@ -1,5 +1,5 @@
 # Clyfar Freeze and Hibernation Runbook
-Date updated: 2026-11-19
+Date updated: 2026-12-17
 
 This repository is the maintenance-frozen Clyfar implementation. It preserves
 the accepted forecast, replay, export, and Ffion paths without serving as a home
@@ -7,12 +7,13 @@ for new experiments, event studies, generated artifacts, or broad roadmaps.
 
 ## Frozen baseline
 
-- Clyfar source version: `1.0.7`.
+- Clyfar source version `1.0.8`. [Release methods](docs/RELEASES.md)
+  covers solar, the snow switch and the December 1 control.
 - Current Ffion bundle/tag line: `ffion-v1.1.4`.
 - The exact checked-out revision is always `git rev-parse HEAD`; do not copy a
   mutable SHA into operational data without also recording the working-tree
   state.
-- Maintenance fixes should be narrow, tested, and behavior-preserving. Science
+- Keep maintenance fixes narrow and tested. Document any change to guidance. Science
   or feature work requires explicit authorization and belongs on a separate
   branch or in the appropriate sibling repository.
 
@@ -23,10 +24,16 @@ entries. They can share a schedule and write products for the same
 initialization. Check both before changing either.
 
 ```bash
-crontab -l | rg -n 'get_map_obs|submit_(clyfar|gefs_plots)\.sh|run_.*push\.sh'
+crontab -l | rg -n 'run_clyfar_submit|submit_ffion_tabs|submit_(clyfar|gefs_plots)\.sh'
 ```
 
 A leading `#` disables an entry. Check the cron host and its time zone.
+On CHPC, `../brc-data-ops/cron/run_clyfar_submit.sh` gates submissions to
+04:15, 10:15, 16:15 and 22:15 UTC. Clyfar subtracts 4 h 30 min from Slurm
+submission time and rounds down to the previous six-hour cycle. Those slots
+therefore select 18Z the previous day, then 00Z, 06Z and 12Z. The independent
+`submit_ffion_tabs.sh` expects those same initializations 40 minutes later.
+Check GEFS availability through +384 h before moving either schedule.
 Observations, road forecasts and HRRR each have their own cadence.
 
 ## Safe resume
@@ -43,7 +50,10 @@ Observations, road forecasts and HRRR each have their own cadence.
 4. For the first cycle match the initialization across the job’s `.out` and
    `.err`, `STATUS_FORECAST_EXPORT`, `STATUS_LLM_STAGE`, and the per-host
    upload receipts. Retries and downstream warnings can accompany a clean
-   Slurm exit.
+   Slurm exit. Match `clyfar_version` and `snow_initialization` in
+   `<init>_run/run.json` to the log. For observed starts verify raw and
+   adjusted snow at f000 and check for missing native late solar leads in
+   `solar_estimated_hours` (multiples of six).
 5. On both www.basinwx.dev and www.basinwx.com inspect `/api/health`,
    `/api/monitoring/freshness`, and the corresponding files under
    `/api/filelist/forecasts`, `/api/filelist/images` and

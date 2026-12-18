@@ -3,7 +3,9 @@
 Clyfar forecasts winter ozone in Utah’s Uinta Basin. For each GEFS ensemble
 member, it reduces snow, pressure, wind and sunlight to basin values, then
 applies fuzzy rules to estimate which ozone categories are possible. The
-frozen forecast system is Clyfar 1.0.7 with Ffion 1.1.4.
+operational release is **Clyfar 1.0.8** with FIS `v0p9` and bundled Ffion
+1.1.4. See [release methods](docs/RELEASES.md) for extended solar radiation,
+observed snow initialization and the December 1 paper baseline.
 
 ## Follow one forecast
 
@@ -20,7 +22,7 @@ tells you about that feed only.
 
 ## First steps on CHPC
 
-From this checkout, activate the maintained Python environment and run a
+In a Slurm allocation, activate the maintained Python environment and run a
 small offline test of the version and output-path configuration.
 
 ```bash
