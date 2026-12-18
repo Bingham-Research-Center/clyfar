@@ -18,6 +18,10 @@ def test_submit_script_exposes_stage_and_push_markers():
     script = (REPO_ROOT / "scripts" / "submit_clyfar.sh").read_text(encoding="utf-8")
 
     assert "STATUS_FORECAST_EXPORT=" in script
-    assert "STATUS_LLM_STAGE=" in script
-    assert "STATUS_SUBMIT_LLM_PDF_PUSH=" in script
-    assert "ALERT_LLM_STAGE_FAILED" in script
+    assert "scripts/run_llm_stage.sh" in script
+    stage = (REPO_ROOT / "scripts" / "run_llm_stage.sh").read_text(encoding="utf-8")
+    assert "STATUS_LLM_STAGE=SUCCESS" in stage
+    assert "STATUS_LLM_STAGE=FAILED" in stage
+    assert "STATUS_LLM_PDF=PRESENT" in stage
+    assert "ALERT_LLM_STAGE_FAILED" in stage
+    assert "STATUS_SUBMIT_LLM_PDF_PUSH=" not in script + stage
