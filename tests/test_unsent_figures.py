@@ -1,4 +1,4 @@
-"""BasinWx draws the five GEFS weather charts from JSON (P20)."""
+"""BasinWx draws the five GEFS weather charts (P20) and the ozone heatmaps (P39) from JSON."""
 
 from datetime import datetime
 from pathlib import Path
@@ -10,7 +10,7 @@ pytest.importorskip("brc_tools.download.push_data")
 from export import to_basinwx
 
 
-def test_upload_excludes_only_the_five_weather_pngs(tmp_path, monkeypatch):
+def test_upload_excludes_the_five_weather_pngs_and_the_heatmaps(tmp_path, monkeypatch):
     init = datetime(2026, 12, 5, 12)
     stamp = "20261205-1200"
     dated_dir = "20261205_1200Z"
@@ -38,9 +38,9 @@ def test_upload_excludes_only_the_five_weather_pngs(tmp_path, monkeypatch):
     found = to_basinwx.export_figures_to_basinwx(str(tmp_path), init, upload=True)
 
     assert {Path(path) for path in found["meteograms"]} == {ozone_member, ozone_gefs}
-    assert found["heatmaps"] == [str(heatmap)]
+    assert found["heatmaps"] == []
     assert sorted((args[2], Path(args[0])) for args, _ in send.call_args_list) == sorted(
         (f"{host}/api/upload/images", path)
-        for host in hosts for path in (heatmap, ozone_member, ozone_gefs)
+        for host in hosts for path in (ozone_member, ozone_gefs)
     )
-    assert all(path.is_file() for path in weather_files)
+    assert all(path.is_file() for path in [*weather_files, heatmap, old_heatmap])
