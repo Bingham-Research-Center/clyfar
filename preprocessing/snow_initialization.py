@@ -106,17 +106,43 @@ def adjust_snow_mm(raw_mm, observed_mm):
     return adjusted
 
 
-def initialize_snow_members(frames, init_dt):
-    """Correct all members together before saving, plotting or running the FIS."""
-    for frame in frames.values():
-        if (frame.empty or frame.index[0] != init_dt or not frame.index.is_monotonic_increasing
-                or not frame.index.is_unique or not np.isfinite(frame.sde.iloc[0])
-                or frame.sde.iloc[0] < 0):
-            return {"status": "invalid_gefs_start", "depth_mm": None}
-
-    anchor = fetch_snow_anchor(init_dt)
-    if anchor["depth_mm"] is not None:
+def initialize_snow_members(frames, init_dt, *, use_observations=True):
+    """Apply one station estimate and each member's own grid transition."""
+    anchor = {"status": "disabled", "depth_mm": None}
+    if use_observations:
         for frame in frames.values():
-            frame["sde_raw_mm"] = frame["sde"]
-            frame["sde"] = adjust_snow_mm(frame.sde, anchor["depth_mm"])
+            if (frame.empty or frame.index[0] != init_dt or not frame.index.is_monotonic_increasing
+                    or not frame.index.is_unique or not np.isfinite(frame.sde.iloc[0])
+                    or frame.sde.iloc[0] < 0):
+                return {"status": "invalid_gefs_start", "depth_mm": None}
+        anchor = fetch_snow_anchor(init_dt)
+
+    seam = pd.Timestamp(init_dt) + pd.Timedelta(hours=240)
+    fallback = []
+    corrected = 0
+    for member, frame in frames.items():
+        raw = frame.sde.to_numpy(dtype=float)
+        depth = anchor["depth_mm"]
+        adjusted = adjust_snow_mm(raw, depth) if depth is not None else raw.copy()
+        applied = False
+        if len(frame) and frame.index[-1] > seam:
+            coarse = frame.attrs.get("coarse_snow_240_mm")
+            if (coarse is not None and np.isfinite(coarse) and coarse >= 0
+                    and seam in frame.index):
+                i = frame.index.get_loc(seam)
+                if np.isfinite(adjusted[i]) and adjusted[i] >= 0:
+                    # Keep the adjusted fine depth at f240. Apply only changes
+                    # within the coarse grid, including melt down to zero.
+                    late = np.r_[coarse, raw[i+1:]]
+                    adjusted[i+1:] = adjust_snow_mm(late, adjusted[i])[1:]
+                    applied = True
+                    corrected += 1
+            if not applied:
+                fallback.append(member)
+        if applied or depth is not None:
+            frame["sde_raw_mm"] = raw
+            frame["sde"] = adjusted
+
+    if corrected or fallback:
+        anchor["grid_transition"] = {"corrected": corrected, "fallback": fallback}
     return anchor

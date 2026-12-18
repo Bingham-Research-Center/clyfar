@@ -290,7 +290,8 @@ def process_nwp_timeseries(init_dt_naive: datetime.datetime,
     assert any([do_early, do_late]), "At least one do_early or do_late = True"
     L = Lookup()
 
-    # Extract grid time series using variable-specific query
+    # Snow needs both grids at the same valid time to isolate the grid change.
+    overlap = variable_type == "snow" and do_early and do_late and max_h > 240
     early_series, later_series = get_grid_timeseries(
         init_dt_naive,
         start_h,
@@ -299,7 +300,7 @@ def process_nwp_timeseries(init_dt_naive: datetime.datetime,
         masks,
         delta_h,
         member=member,
-
+        skip_first_0p5=not overlap,
     )
 
     if do_early:
@@ -321,8 +322,18 @@ def process_nwp_timeseries(init_dt_naive: datetime.datetime,
     # TODO - daily values such as near-noon insolation and daily wind values
 
     if do_early and do_late:
-        # Concatenate temporal sequences now we reduced dimension
-        return xr.concat([quantile_early, quantile_later], dim='time')
+        coarse = None
+        if overlap:
+            seam = pd.Timestamp(init_dt_naive) + pd.Timedelta(hours=240)
+            if seam in quantile_later.indexes["time"]:
+                coarse = float(quantile_later.sde.sel(time=seam).item()) * 1000.0
+                quantile_later = quantile_later.drop_sel(time=seam)
+                if not quantile_later.sizes["time"]:
+                    raise TimeoutError("GEFS snow unavailable after the grid transition")
+        combined = xr.concat([quantile_early, quantile_later], dim="time")
+        if coarse is not None and np.isfinite(coarse) and coarse >= 0:
+            combined.attrs["coarse_snow_240_mm"] = coarse
+        return combined
     elif do_early:
         return quantile_early
     elif do_late:
@@ -367,14 +378,17 @@ def do_nwpval_snow(init_dt_naive: datetime.datetime,
 
     # Keep the representative GEFS reduction in mm. The operational driver
     # applies one shared station estimate after collecting all the members.
+    attrs = snow_ts.attrs
     snow_ts = snow_ts * 1000.0
+    snow_ts.attrs.update(attrs)
     if (initialise_with_obs and snow_ts.sizes["time"]
             and snow_ts.time.values[0] == np.datetime64(init_dt_naive)):
-        from preprocessing.snow_initialization import fetch_snow_anchor, adjust_snow_mm
+        from preprocessing.snow_initialization import initialize_snow_members
 
-        anchor = fetch_snow_anchor(init_dt_naive)
-        if anchor["depth_mm"] is not None:
-            snow_ts["sde"].values = adjust_snow_mm(snow_ts.sde.values, anchor["depth_mm"])
+        frame = snow_ts.sde.to_series().to_frame()
+        frame.attrs.update(snow_ts.attrs)
+        initialize_snow_members({member: frame}, init_dt_naive)
+        snow_ts["sde"].values = frame.sde.to_numpy()
     return snow_ts
 
 

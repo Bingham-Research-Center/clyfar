@@ -5,7 +5,8 @@ member, it reduces snow, pressure, wind and sunlight to basin values, then
 applies fuzzy rules to estimate which ozone categories are possible. The
 operational release is **Clyfar 1.0.8** with FIS `v0p9` and bundled Ffion
 1.1.4. See [release methods](docs/RELEASES.md) for extended solar radiation,
-observed snow initialization and the December 1 paper baseline.
+snow initialization, the grid transition, the simulation cache fix and the
+December 1 paper baseline.
 
 ## Follow one forecast
 

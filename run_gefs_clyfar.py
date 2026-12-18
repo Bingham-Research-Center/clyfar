@@ -311,8 +311,10 @@ class ParallelEnsembleProcessor:
         )
         df = create_forecast_dataframe(
             snow_ts,
-            self.lookup.string_dict['snow']["array_name"]
+            self.lookup.string_dict['snow']["array_name"],
+            init_time=self.init_dt,
         )
+        df.attrs.update(snow_ts.attrs)
         return member, df
 
     def _process_ensemble_member_mslp(self, member: str) -> Tuple[str, pd.DataFrame]:
@@ -625,7 +627,9 @@ def run_singlemember_inference(init_dt: datetime.datetime, member, percentiles,
 
     init_dt should be naive.
     """
-    # Clyfar member name
+    # scikit-fuzzy clears term memberships inside compute() on its 1000th
+    # unique input, before we can read them. Each member has only 104 steps.
+    clyfar.simulation.reset()
     clyfar_member = gefs_to_clyfar_membername(member)
 
     # Some shortcuts
@@ -877,8 +881,10 @@ def main(dt, clyfar_fig_root, clyfar_data_root,
             testing=testing, serial=args.serial_debug)
         record_phase("gefs_processing_seconds", phase_started)
 
-        if os.getenv("CLYFAR_INITIALISE_SNOW") == "1":
-            snow_init = initialize_snow_members(results["snow"], init_dt_dict["naive"])
+        snow_init = initialize_snow_members(
+            results["snow"], init_dt_dict["naive"],
+            use_observations=os.getenv("CLYFAR_INITIALISE_SNOW") == "1",
+        )
         logger.info("Snow initialization: %s", snow_init)
 
         print(f"{init_dt_dict['naive']=}, {masks=}, {member_names=}, "

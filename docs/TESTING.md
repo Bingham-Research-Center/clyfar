@@ -5,7 +5,7 @@ This repo uses pytest for lightweight, fast tests. Start small and keep tests de
 ## CHPC operational checks
 
 Use a Slurm allocation, the README environment and an external scratch root.
-Run `env PYTHONPATH=. pytest -q tests/test_solar_time_logic.py tests/test_snow_initialization.py`
+Run `env PYTHONPATH=. pytest -q tests/test_solar_time_logic.py tests/test_snow_initialization.py tests/test_member_inference.py`
 before the full suite. For a dated forecast with observations enabled set
 `CLYFAR_INITIALISE_SNOW=1` explicitly. The README smoke uses a six-hour
 step. Also check a normal three-hour run across +240 and compare native

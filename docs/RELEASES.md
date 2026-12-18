@@ -45,11 +45,9 @@ S₀ to the shared observation. At successive valid times use
 valid depth for the next change. For example, starting bare with GEFS depths
 152, 100, 120 mm gives 0, 0, 20 mm. Excess melt cannot cancel new snow.
 If GEFS starts too shallow and then stays flat, the added depth can persist.
-This adjustment does not remove terrain sampling differences at the grid
-change in [issue 8](https://github.com/Bingham-Research-Center/clyfar/issues/8).
 
-Keep raw GEFS for the ensemble if any member lacks a valid start, coverage
-falls short, units are unverified or the service is unavailable. A successful
+Skip the observational correction if any member lacks a valid start,
+coverage falls short, units are unverified or the service is unavailable. A successful
 adjustment keeps `sde_raw_mm` beside `sde` in representative Parquet files.
 Check `snow_initialization` in the per-init `run.json` for status, depth,
 stations and times. Plots, inference, weather export and CASE use the same
@@ -58,10 +56,37 @@ first ozone and exported weather row lacks solar and is empty. The anchor
 itself is visible in the representative snow file.
 
 Use `CLYFAR_INITIALISE_SNOW=0` to disable the request. Retries inherit the
-scheduled choice. Direct or explicitly dated runs default to raw snow.
+scheduled choice. Direct or explicitly dated runs default to the GEFS starting depth.
 The replay launcher disables the request. Cached inference uses the stored
 series once. A later query can include reports received after the original
 issue, so use retained inputs to reproduce a particular forecast.
+
+### Snow at the grid change
+
+For fresh GEFS runs, request the 0.5° snow field at +240 h as well as the
+0.25° field. Keep the fine-grid value at that time, with any station
+adjustment applied. Advance it to +246 h using the difference between the
++246 h and +240 h coarse-grid depths. Continue with coarse-grid changes and
+the same zero floor. This prevents a spatial sampling difference from
+appearing as accumulation or melt, including when station coverage is poor.
+It does not correct subsequent mountain contamination of the coarse grid.
+
+The extra field uses the same mask and quantile as the subsequent coarse
+fields. Retain `coarse_snow_240_mm` as a Parquet attribute and one +240 h
+row. Without a valid overlap, retain the ordinary transition for that
+member. See `snow_initialization.grid_transition` for the count corrected
+and fallback member names. An invalid ensemble start disables both
+adjustments when observations are requested. See
+[issue 8](https://github.com/Bingham-Research-Center/clyfar/issues/8).
+
+### Fuzzy simulation state
+
+Reset the scikit-fuzzy simulation before each member. Its default cache
+flush clears the term memberships on every thousandth distinct input
+before Clyfar can read them. A single member has at most 104 inference
+steps in the operational forecast. Resetting preserves the rules and
+prevents the missing category rows. A valid all-zero activation still has
+no area and therefore no ppb estimate.
 
 ## 1.0.7 on December 1, 2026
 

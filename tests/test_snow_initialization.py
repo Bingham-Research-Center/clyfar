@@ -118,3 +118,52 @@ def test_late_first_valid_time_does_not_anchor_at_wrong_lead(monkeypatch):
     frame = pd.DataFrame({"sde": [50.]}, index=[INIT + pd.Timedelta(hours=3)])
     assert snow.initialize_snow_members({"p01": frame}, INIT)["status"] == "invalid_gefs_start"
     assert "sde_raw_mm" not in frame
+
+
+@pytest.mark.parametrize("observed", [None, 10., 110.])
+def test_grid_transition_uses_coarse_changes_with_or_without_stations(monkeypatch, observed):
+    monkeypatch.setattr(snow, "fetch_snow_anchor",
+                        lambda init: {"status": "test", "depth_mm": observed})
+    index = INIT + pd.to_timedelta([0, 240, 246, 252, 258], unit="h")
+    raw = [50., 50., 70., 0., 10.]
+    frame = pd.DataFrame({"sde": raw}, index=index)
+    frame.attrs["coarse_snow_240_mm"] = 90.
+    info = snow.initialize_snow_members({"p01": frame}, INIT)
+    start = 50. if observed is None else observed
+    expected = [start, start, max(0., start-20.), max(0., start-90.), max(0., start-90.)+10.]
+    assert frame.sde.tolist() == expected
+    assert frame.sde_raw_mm.tolist() == raw
+    assert info["grid_transition"] == {"corrected": 1, "fallback": []}
+
+
+@pytest.mark.parametrize("coarse", [None, np.nan, -1.])
+def test_invalid_overlap_keeps_original_transition_and_records_member(coarse):
+    index = INIT + pd.to_timedelta([0, 240, 246], unit="h")
+    frame = pd.DataFrame({"sde": [15., 30., 60.]}, index=index)
+    frame.attrs["coarse_snow_240_mm"] = coarse
+    info = snow.initialize_snow_members({"c00": frame}, INIT, use_observations=False)
+    assert info["grid_transition"] == {"corrected": 0, "fallback": ["c00"]}
+    assert frame.sde.tolist() == [15., 30., 60.]
+
+
+def test_snow_retains_only_fine_f240_and_carries_coarse_reference(monkeypatch):
+    import xarray as xr
+    from preprocessing import representative_nwp_values as nwp
+
+    def grids(*args, **kwargs):
+        assert not kwargs["skip_first_0p5"]
+
+        def field(hours, depths):
+            return xr.Dataset(
+                {"sde": (("time", "latitude", "longitude"), np.array(depths)[:, None, None])},
+                coords={"time": INIT + pd.to_timedelta(hours, unit="h"),
+                        "latitude": [40.], "longitude": [-110.]},
+            )
+        return field([0, 240], [.05, .08]), field([240, 246], [.12, .10])
+
+    monkeypatch.setattr(nwp, "get_grid_timeseries", grids)
+    masks = {res: np.array([[True]]) for res in ("0p25", "0p5")}
+    data = nwp.do_nwpval_snow(INIT, 0, 246, masks, 3)
+    assert data.indexes["time"].is_unique
+    np.testing.assert_allclose(data.sde, [50., 80., 100.])
+    assert data.attrs["coarse_snow_240_mm"] == 120.
