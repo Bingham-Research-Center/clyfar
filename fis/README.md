@@ -13,6 +13,10 @@ The control contract is:
 - stable category names and member/time output columns consumed by plotting,
   export, replay, and future verification.
 
+The scheduled producer applies [ozone memory](../docs/RELEASES.md)
+to those activations after inference. See `fis/ozone_memory.py`.
+Compare `raw_fis/` and `parquets/` for the same member and initialization.
+
 Do not edit `v0p9.py` in place for optimisation. On an `exp/<factor>/<name>`
 branch, add one treatment implementation or configuration, keep `v0p9` as the
 control, and make selection explicit in run provenance. Optimizer output only

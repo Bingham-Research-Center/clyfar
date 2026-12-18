@@ -275,8 +275,10 @@ def build_sbatch_command(
         exports["FFION_VERSION"] = ffion_version
     if ffion_manifest:
         exports["FFION_MANIFEST"] = ffion_manifest
+    # With --export=ALL a submitting shell's value can win over a named
+    # override. Pin the actual sbatch environment for the frozen treatment.
     cmd = [
-        "sbatch",
+        "env", "CLYFAR_OZONE_MEMORY=0", "sbatch",
         "--parsable",
         "--cpus-per-task",
         str(cpus),

@@ -13,6 +13,17 @@ solar windows, snow offsets and the exported weather JSON. For a local
 export use `scripts/push_clyfar_products.py` with `--no-upload` and the
 matching isolated data and figure roots.
 
+### Ozone memory
+
+Include `tests/test_ozone_memory.py` and `tests/test_winter_replay.py`.
+Repeat the README smoke with `CLYFAR_OZONE_MEMORY=1`. Use a separate
+output root. On retained operational inputs also run all 31 members with
+`--no-gefs` and memory off and on. Match the new `raw_fis/` tables to
+the control. Recompute native ppb from the effective category heights,
+compare both daily products, confirm weather values are identical and
+check the exact counts above each ppb threshold. Check the locally
+exported CASE and site reader before publication.
+
 ## Setup & Running
 - Install: `pip install pytest`
 - Run all tests: `pytest`

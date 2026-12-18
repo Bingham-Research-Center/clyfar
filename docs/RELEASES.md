@@ -3,6 +3,70 @@
 The [1.1.0 seasonal background comparison](EXPERIMENTS.md) runs separately
 on archived members and has no effect on these releases.
 
+## 1.0.10
+
+### Ozone memory
+
+[Issue 31](https://github.com/Bingham-Research-Center/clyfar/issues/31)
+identified abrupt increases when weather became favourable. Keep the four
+inputs, six rules, category membership functions and output universe of
+`fis/v0p9.py`. The scheduled product now has a temporal step after rule
+activation. It operates independently within each GEFS member and forecast
+initialization. There is no observed ozone anchor or state from an earlier
+issue.
+
+For each valid time let R be the four raw category strengths and P the
+previous effective strengths. Let S be the same representative shortwave
+flux in W/m² that the FIS saw. Over Δt hours compute
+
+```text
+L = clip(S / 500, 0, 1)
+w = 2 ** (−Δt × ((1 − L) / 24 + L / 3))
+B = w × P + (1 − w) × R
+background = max(R_background, B_background)
+moderate, elevated, extreme = min(R, B) for each of these categories
+```
+
+At 500 W/m² or more, half the difference closes in three hours. In
+darkness this takes 24 hours. Use the elapsed time across the switch
+to six-hour leads. Evidence for clearance takes effect immediately.
+A pure background row passes through. The first supported row starts
+from the raw forecast. A missing or all-zero activation or missing solar
+breaks the sequence. Leave the original row intact.
+
+These are unnormalised effective possibilities. Clip the existing ozone
+trapezoids to these heights, aggregate by maximum and compute area p10,
+p50 and p90 once from that effective curve. Do not smooth ppb again.
+The website heatmaps and ppb scenarios take separate componentwise
+maxima over a Mountain day. Their peaks can occur at different hours.
+Use the same adjusted members for clustering, member shares over the
+thresholds, CASE and Ffion.
+
+The time scales are provisional operational choices. This method makes
+overnight buildup slower and can reduce or delay real peaks. It does
+not impose a maximum growth rate. A single active category can give a
+similar area median at very different activation strengths. GEFS
+shortwave windows can overlap. This treatment leaves those inputs alone.
+Evaluate onset, peak and clearance separately against the unchanged
+December control before making skill claims.
+
+### Reproduction and rollback
+
+The scheduled wrapper sets `CLYFAR_OZONE_MEMORY=1` and passes it to
+same-init retries. Direct Python, explicitly dated jobs and the smoke
+default to 0. Winter replay forces 0. Use 1 explicitly to reproduce
+operations from retained representative inputs with `--no-gefs`. Use
+an isolated output root and disable uploads. The control comparison
+must use those same inputs.
+
+Check `ozone_memory` in the initialization's `run.json`. When enabled,
+`raw_fis/<member>_df.parquet` beside it holds the original native results.
+`parquets/` holds the forecast actually used downstream. Setting
+`CLYFAR_OZONE_MEMORY=0` before submission bypasses this step. Check for
+outstanding retries first. Restoring the flag affects subsequent runs
+only. Reissuing an existing initialization also requires refreshing the
+BasinWx chart cache and matching the outlook and tab text.
+
 ## 1.0.9
 
 [PR 26](https://github.com/Bingham-Research-Center/clyfar/pull/26) bounds GEFS

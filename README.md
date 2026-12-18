@@ -3,10 +3,11 @@
 Clyfar forecasts winter ozone in Utah’s Uinta Basin. For each GEFS ensemble
 member, it reduces snow, pressure, wind and sunlight to basin values, then
 applies fuzzy rules to estimate which ozone categories are possible. The
-operational release is **Clyfar 1.0.9** with FIS `v0p9` and bundled Ffion
-1.1.4. See [release methods](docs/RELEASES.md) for bounded GEFS reads, extended solar radiation,
-snow initialization, the grid transition, the simulation cache fix and the
-December 1 paper baseline.
+operational release is **Clyfar 1.0.10** with FIS `v0p9` and bundled Ffion
+1.1.4. Scheduled forecasts give each member memory of earlier ozone
+possibilities. Heatmaps and ppb use the same adjusted strengths at each
+time. See [release methods](docs/RELEASES.md) for the timing assumptions,
+raw output, rollback, GEFS changes and the December 1 paper baseline.
 
 ## Why keep Clyfar?
 
