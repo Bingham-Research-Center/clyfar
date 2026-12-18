@@ -10,8 +10,8 @@ import pytest
 pytest.importorskip("herbie")
 xr = pytest.importorskip("xarray")
 
-from nwp import download_funcs
-from nwp.download_funcs import _fetch_deadline
+from nwp import download_funcs, fetch
+from nwp.fetch import _fetch_deadline
 
 
 @pytest.fixture
@@ -83,8 +83,9 @@ def test_herbie_load_variable_skips_stalled_slice(monkeypatch):
             coords={"latitude": [40.0], "longitude": [250.0]},
         )
 
+    monkeypatch.setattr(download_funcs, "_legacy_gefs_concat", lambda **kw: pytest.fail("unexpected network fallback"))
     monkeypatch.setattr(download_funcs, "_herbie_fetch_slice", fake_fetch)
-    monkeypatch.setattr(download_funcs, "FETCH_DEADLINE_S", 0.2)
+    monkeypatch.setattr(fetch, "FETCH_DEADLINE_S", 0.2)
     monkeypatch.setattr(download_funcs.GEFSData, "crop_to_UB", staticmethod(lambda ds: ds))
 
     start = time.monotonic()
@@ -95,3 +96,71 @@ def test_herbie_load_variable_skips_stalled_slice(monkeypatch):
     )
     assert time.monotonic() - start < 5
     assert ds["t2m"].values.ravel().tolist() == [0.0, 6.0, 9.0]
+
+
+def test_only_failed_field_retried(monkeypatch, stalled_socket):
+    calls = []
+
+    def read(**kwargs):
+        calls.append(kwargs["fxx"])
+        if calls == [0, 3]:
+            stalled_socket.recv(1)
+        return xr.Dataset({"t2m": (("latitude", "longitude"), [[float(calls[-1])], [float(calls[-1])]])},
+                          coords={"latitude": [42.0, 40.0], "longitude": [250.0]})
+
+    monkeypatch.setattr(download_funcs, "_herbie_fetch_slice", read)
+    monkeypatch.setattr(fetch, "FETCH_DEADLINE_S", .1)
+    ds = download_funcs.herbie_load_variable(datetime.datetime(2026, 12, 1), 0, 6, 3,
+                                              "TMP:2 m above", "atmos.25")
+    assert calls == [0, 3, 3, 6]
+    assert ds.t2m.values.ravel().tolist() == [0., 3., 6.]
+
+
+def test_pressure_bounds_constructor_and_retries_same_slice(monkeypatch, stalled_socket):
+    calls = []
+    cls = download_funcs.GEFSData
+
+    def setup(*args, **kwargs):
+        calls.append(kwargs)
+        if len(calls) == 1:
+            stalled_socket.recv(1)
+        return object()
+
+    ds = xr.Dataset({"prmsl": (("latitude", "longitude"), [[101325.], [101325.]])},
+                    coords={"latitude": [42.0, 40.0], "longitude": [250.0]})
+    monkeypatch.setattr(fetch, "FETCH_DEADLINE_S", .1)
+    monkeypatch.setattr(cls, "setup_herbie", staticmethod(setup))
+    monkeypatch.setattr(cls, "_fetch_pressure_dataset", staticmethod(lambda *a, **kw: ds))
+    value = cls.fetch_pressure(datetime.datetime(2026, 12, 1), 270, "atmos.5", "p13")
+    assert value.prmsl.item() == 101325.
+    assert len(calls) == 2 and calls[0] == calls[1]
+    assert calls[0]["member"] == "p13" and calls[0]["fxx"] == 270
+
+
+def test_existing_timer_is_preserved():
+    signal.setitimer(signal.ITIMER_REAL, 50.)
+    try:
+        with _fetch_deadline(.1):
+            assert signal.getitimer(signal.ITIMER_REAL)[0] > 40
+        assert signal.getitimer(signal.ITIMER_REAL)[0] > 40
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0.)
+
+
+def test_failed_slice_is_bounded_and_programming_errors_are_not_retried(monkeypatch):
+    from unittest.mock import Mock
+    monkeypatch.setattr(fetch.time, "sleep", lambda _: None)
+    for exc, attempts in [(TimeoutError(), 2), (KeyError("href"), 2), (KeyError("typo"), 1)]:
+        read = Mock(side_effect=exc)
+        with pytest.raises(type(exc)):
+            fetch.fetch_field(read, member="p03", fxx=3, product="atmos.25", query=":SNOD:")
+        assert read.call_count == attempts
+
+
+def test_failed_inventory_and_wrapped_download_are_retryable():
+    assert fetch._transient(AttributeError("Can only use .str accessor with string values!"))
+    assert fetch._transient(ValueError("No index file found for test"))
+    assert not fetch._transient(AttributeError("missing object"))
+    error = RuntimeError("Processing failed")
+    error.__cause__ = TimeoutError()
+    assert fetch._transient(error)

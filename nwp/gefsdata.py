@@ -13,6 +13,7 @@ from herbie import Herbie
 import fasteners
 
 from nwp.datafile import DataFile
+from nwp.fetch import fetch_field
 from utils.download_utils import retry_download_backoff
 
 logger = logging.getLogger(__name__)
@@ -289,7 +290,6 @@ class GEFSData(DataFile):
             return dataset
 
     @classmethod
-    @retry_download_backoff(retries=3, backoff_in_seconds=1)
     def fetch_pressure(
         cls,
         inittime,
@@ -301,15 +301,14 @@ class GEFSData(DataFile):
         """
         Download PRMSL for the requested GEFS forecast with explicit filter keys.
         """
-        herbie_inst = cls.setup_herbie(
-            inittime,
-            fxx=int(fxx),  # Ensure Python int for Herbie timedelta
-            product=product,
-            model="gefs",
-            member=member,
-        )
-        ds = cls._fetch_pressure_dataset(herbie_inst, remove_grib=remove_grib)
-        return cls.crop_to_UB(ds)
+        def read():
+            herbie_inst = cls.setup_herbie(
+                inittime, fxx=int(fxx), product=product, model="gefs", member=member,
+            )
+            ds = cls._fetch_pressure_dataset(herbie_inst, remove_grib=remove_grib)
+            return cls.crop_to_UB(ds)
+
+        return fetch_field(read, member=member, fxx=fxx, product=product, query=cls._PRESSURE_QUERY)
 
     @classmethod
     def _fetch_pressure_dataset(cls, herbie_inst, remove_grib=True):
