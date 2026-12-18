@@ -6,6 +6,11 @@ Its manuscript, executable evaluator and synthetic checks own the working
 mathematics. V32 is the preliminary pin. Follow the handoff for subsequent
 revisions and record the exact commit and evaluator hash used.
 
+For operational 1.0.10, check `ozone_memory.enabled` in `run.json`.
+When enabled, `parquets/` contains effective strengths and the ppb
+derived from them. Use the sibling `raw_fis/` directory for instantaneous
+rule activations. Neither replaces the pinned December 1 producer.
+
 ## Evaluation input contract
 
 | Source in Clyfar | Use in one evaluation case |

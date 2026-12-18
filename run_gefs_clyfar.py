@@ -82,6 +82,7 @@ from utils.runlog import write_run_summary
 from utils.versioning import get_clyfar_version
 from viz.plotting import plot_meteogram
 from fis.v0p9 import Clyfar
+from fis.ozone_memory import apply_ozone_memory, memory_metadata
 from viz.possibility_funcs import (plot_percentile_meteogram,
                                    plot_possibility_bar_timeseries,
                                    plot_ozone_heatmap, plot_dailymax_heatmap)
@@ -859,6 +860,10 @@ def main(dt, clyfar_fig_root, clyfar_data_root,
     #                 wait_for="10s", check_interval="1s", fxx=0)
 
     percentiles = [10, 50, 90]
+    memory_setting = os.getenv("CLYFAR_OZONE_MEMORY", "0")
+    if memory_setting not in ("0", "1"):
+        raise ValueError("CLYFAR_OZONE_MEMORY must be 0 or 1")
+    use_memory = not no_clyfar and memory_setting == "1"
 
     if verbose:
         logging.getLogger().setLevel(logging.DEBUG)
@@ -969,6 +974,8 @@ def main(dt, clyfar_fig_root, clyfar_data_root,
         # TODO Create daily values
         ############################
 
+        logger.info("Ozone memory: %s", memory_metadata(use_memory))
+        raw_fis = {}
         clyfar_df_dict = {}
         dailymax_df_dict = {}
         phase_started = time.perf_counter()
@@ -980,6 +987,9 @@ def main(dt, clyfar_fig_root, clyfar_data_root,
                 percentiles, forecast_cache=results,
                 diagnostics=fis_diagnostics,
                 forecast_data_root=gefs_data_root)
+            if use_memory:
+                raw_fis[clyfar_member] = member_df
+                member_df = apply_ozone_memory(member_df, clyfar, percentiles)
             clyfar_df_dict[clyfar_member] = member_df
             dailymax_df_dict[clyfar_member] = utils.compute_local_daily_max(
                 member_df, target_tz=LOCAL_TIMEZONE)
@@ -1013,15 +1023,20 @@ def main(dt, clyfar_fig_root, clyfar_data_root,
             print("Saved daily-max ozone tables to ", dailymax_dir)
 
             # Archive parquets to _run directory for historical tracking
-            archive_clyfar_parquets_to_run(
+            archive_dir = archive_clyfar_parquets_to_run(
                 clyfar_data_root, init_dt_dict['naive'], clyfar_df_dict,
                 dailymax_df_dict=dailymax_df_dict)
+            if raw_fis:
+                raw_dir = Path(archive_dir).parent / "raw_fis"
+                raw_dir.mkdir(exist_ok=True)
+                for member, frame in raw_fis.items():
+                    frame.to_parquet(raw_dir / f"{member}_df.parquet")
             record_phase("clyfar_save_archive_seconds", phase_started)
 
         if log_fis and fis_diagnostics:
             diag_df = pd.DataFrame(fis_diagnostics)
             diag_means = diag_df.mean(numeric_only=True)
-            logger.info("FIS diagnostics mean values per member:\n%s",
+            logger.info("Raw FIS diagnostics mean values per member:\n%s",
                         diag_means.to_string())
 
         if visualise:
@@ -1146,7 +1161,7 @@ def main(dt, clyfar_fig_root, clyfar_data_root,
 
     print("Forecast workflow complete for", init_dt_dict['naive'])
     return {"phase_timings": phase_timings, "snow_initialization": snow_init,
-            "gefs_input_gaps": input_gaps}
+            "gefs_input_gaps": input_gaps, "ozone_memory": memory_metadata(use_memory)}
 
 if __name__ == "__main__":
     # TODO - add data & figure paths (set by environment variables at runtime)
@@ -1317,6 +1332,7 @@ if __name__ == "__main__":
                 "clyfar_version": get_clyfar_version(),
                 "snow_initialization": workflow_result.get("snow_initialization"),
                 "gefs_input_gaps": workflow_result.get("gefs_input_gaps"),
+                "ozone_memory": workflow_result["ozone_memory"],
                 "run_type": "smoke" if args.testing else "operational",
                 "cli": {"argv": sys.argv, "args": cli_args},
                 "timing": {

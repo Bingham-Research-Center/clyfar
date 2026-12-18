@@ -33,7 +33,8 @@
 # Environment variables required (set in ~/.bashrc_basinwx):
 #   - DATA_UPLOAD_API_KEY
 # Optional snow initialization uses SYNOPTIC_API_TOKEN or SynopticPy config.
-# Set CLYFAR_INITIALISE_SNOW=0 to disable, or 1 to enable on explicit runs.
+# CLYFAR_INITIALISE_SNOW and CLYFAR_OZONE_MEMORY default on for scheduled
+# runs. Set either to 0 to disable it or 1 to enable it on dated runs.
 #
 # Upload destinations are NOT an env var here. They come from
 # ~/.config/ubair-website/website_urls (comma-separated, first = primary,
@@ -41,7 +42,7 @@
 # BASINWX_API_URL was retired on 2026-08-13 -- do not reinstate it.
 #
 # Created by: John Lawson & Claude
-# Last updated: 2026-12-17
+# Last updated: 2026-12-18
 #####################################################################
 
 set -euo pipefail  # Exit on error, undefined variables, pipe failures
@@ -138,6 +139,7 @@ else
     # Scheduled runs opt in. Retries inherit this via --export=ALL.
     # Explicit historical runs and replay default to no observation request.
     export CLYFAR_INITIALISE_SNOW="${CLYFAR_INITIALISE_SNOW:-1}"
+    export CLYFAR_OZONE_MEMORY="${CLYFAR_OZONE_MEMORY:-1}"
 
     # Auto-detect most recent GEFS run.
     # Important: use Slurm submit time as anchor so queue delays don't skip cycles.

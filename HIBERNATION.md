@@ -1,5 +1,5 @@
 # Clyfar Freeze and Hibernation Runbook
-Date updated: 2026-12-17
+Updated 2026-12-18
 
 This repository is the maintenance-frozen Clyfar implementation. It preserves
 the accepted forecast, replay, export, and Ffion paths without serving as a home
@@ -7,8 +7,10 @@ for new experiments, event studies, generated artifacts, or broad roadmaps.
 
 ## Frozen baseline
 
-- Clyfar source version `1.0.9`. [Release methods](docs/RELEASES.md)
-  covers solar, the snow switch and the December 1 control.
+- Clyfar source version `1.0.10`. [Release methods](docs/RELEASES.md)
+  covers ozone memory, solar, snow and the December 1 control. Check
+  `ozone_memory.enabled` in `run.json` and the 31 `raw_fis/` tables.
+  To turn off memory set `CLYFAR_OZONE_MEMORY=0` before submission.
 - Current Ffion bundle/tag line: `ffion-v1.1.4`.
 - The exact checked-out revision is always `git rev-parse HEAD`; do not copy a
   mutable SHA into operational data without also recording the working-tree

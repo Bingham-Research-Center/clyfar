@@ -23,7 +23,9 @@ CASE, Ffion and operational prefixes.
   change. Use [the index](docs/README.md) for deeper references.
 - Follow a cycle from `../brc-data-ops/cron/run_clyfar_submit.sh` through
   `scripts/submit_clyfar.sh` and `run_gefs_clyfar.py`. Representative inputs
-  live in `preprocessing/`, rules in `fis/v0p9.py`. Preserve spawn guards,
+  live in `preprocessing/`, rules in `fis/v0p9.py`. Scheduled ozone memory
+  in `fis/ozone_memory.py` adjusts strengths before ppb and daily maxima.
+  Compare `raw_fis/` and `parquets/` in each run. Preserve spawn guards,
   init anchoring, retry identity and `nwp/` cache locks. For late files,
   check source times, `nwp/fetch.py`, worker exits and `gefs_input_gaps`
   before changing the clock.
