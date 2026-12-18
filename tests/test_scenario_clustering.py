@@ -276,3 +276,29 @@ def test_build_clustering_summary_flags_weak_singleton_tail_for_display():
     assert singleton["display"]["status"] == "deemphasized"
     assert singleton["display"]["warning_code"] == "weak_singleton_evidence"
     assert summary["quality_flags"]["weak_singleton_clusters"] == 1
+
+
+def test_last_five_day_profile_ignores_dates_after_day_15():
+    """Changing days 16 and 17 cannot change a fixed member's 15-day profile."""
+    def profile(days, tail):
+        index = pd.date_range("2026-12-17", periods=days, freq="D")
+        elevated = np.zeros(days)
+        elevated[10:15] = [0.1, 0.2, 0.3, 0.4, 0.5][:days - 10]
+        elevated[15:] = tail
+        member = "clyfar001"
+        summary = build_clustering_summary(
+            norm_init="20261217_1200Z",
+            member_poss={member: _build_poss_df(index, 1 - elevated, elevated, np.zeros(days))},
+            member_percentiles={member: _build_pct_df(index, np.full(days, 45), np.full(days, 55))},
+            weather_data={},
+        )
+        # Clustering itself still sees active days beyond the profile window.
+        assert summary["quality_flags"]["active_window_days"] == np.count_nonzero(elevated)
+        return summary["clusters"][0]["risk_profile"]
+
+    reference = profile(15, 0)
+    assert reference["block_means"]["high"]["days_11_15"] == 0.3
+    assert reference["weighted_high"] == 0.045
+    assert profile(17, 0) == reference
+    assert profile(17, 1) == reference
+    assert profile(12, 0)["block_means"]["high"]["days_11_15"] == 0.15
