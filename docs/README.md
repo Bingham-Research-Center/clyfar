@@ -1,5 +1,5 @@
 # Maintained Documentation
-Date updated: 2026-08-07
+Date updated: 2026-12-17
 
 The frozen fork keeps only current operational, testing, storage, and core
 method references. Historical plans, session handoffs, event studies, and
@@ -18,6 +18,7 @@ Read `README.md`, `AGENTS.md`, and `HIBERNATION.md` before using this index.
 
 ## Implementation and method
 
+- [Release methods](RELEASES.md) — operational input changes, fallbacks and the December 1 control.
 - `docs/project_overview.md` — architecture, new-work boundaries, and version/provenance policy.
 - `docs/external_data_references.md` — authoritative GEFS/Herbie data references.
 - `docs/herbie_api_cheatsheet.md` — maintained GEFS/Herbie query patterns.

@@ -147,3 +147,51 @@ def test_get_solar_noon_is_timezone_aware_and_dst_sensitive():
     assert noon_before.utcoffset() != noon_after.utcoffset()
     assert 11 <= noon_before.hour <= 13
     assert 11 <= noon_after.hour <= 13
+
+
+def test_keep_native_six_hour_flux_and_scale_missing_first_half():
+    start = pd.Timestamp("2026-12-01 12:00", tz="UTC")
+    leads = [3, 6, 27, 30, 51, 54, 240, 246, 252, 270]
+    base = pd.DataFrame(
+        {"sdswrf": [20., 100., 30., 100., 150., 100., 8., 80., 0., 120.]},
+        index=start + pd.to_timedelta(leads, unit="h"),
+    )
+    filled = _fill_late_solar_with_persistence(base, start, 3, 270)
+    values = filled.set_index("fxx").sdswrf
+    np.testing.assert_allclose(values.loc[leads], base.sdswrf)
+    # The median of the matched first-half ratios is 0.3.
+    np.testing.assert_allclose(values.loc[[243, 249, 267]], [24., 0., 36.])
+    assert filled.index.is_unique
+    assert 246 not in filled.attrs["solar_estimated_hours"]
+    assert 243 in filled.attrs["solar_estimated_hours"]
+
+
+def test_six_hour_solar_fills_invalid_only_from_early_period():
+    start = pd.Timestamp("2026-12-01")
+    base = pd.DataFrame(
+        {"sdswrf": [14., 20., 999., -1., np.inf, np.nan]},
+        index=start + pd.to_timedelta([6, 30, 246, 270, 294, 318], unit="h"),
+    )
+    filled = _fill_late_solar_with_persistence(base, start, 6, 384)
+    values = filled.set_index("fxx").sdswrf
+    assert values.loc[246] == 999.
+    assert (values.loc[[270, 294, 318, 342]] == 17.).all()
+    assert list(values.index[2:]) == list(range(246, 385, 6))
+
+
+def test_no_early_solar_does_not_turn_missing_into_night():
+    start = pd.Timestamp("2026-12-01")
+    base = pd.DataFrame({"sdswrf": [6.]}, index=[start + pd.Timedelta(hours=246)])
+    filled = _fill_late_solar_with_persistence(base, start, 6, 252)
+    assert filled.sdswrf.iloc[0] == 6.
+    assert np.isnan(filled.sdswrf.iloc[1])
+
+
+def test_missing_ratio_fallback_cannot_exceed_available_energy():
+    start = pd.Timestamp("2026-12-01")
+    base = pd.DataFrame(
+        {"sdswrf": [300., 30.]},
+        index=start + pd.to_timedelta([3, 246], unit="h"),
+    )
+    filled = _fill_late_solar_with_persistence(base, start, 3, 246)
+    assert filled.set_index("fxx").sdswrf.loc[243] == 60.

@@ -19,14 +19,11 @@
 # Purpose: Run Clyfar ozone forecasts on CHPC compute nodes
 #          instead of login nodes to avoid resource constraints
 #
-# Schedule: Run 4x daily at local 03:15, 09:15, 15:15, 21:15
-#           on the CHPC scheduler host (Mountain time; MST/MDT).
-#           These map to GEFS 00Z, 06Z, 12Z, 18Z cycle handling.
-#           Keep local-vs-UTC anchoring explicit when debugging.
+# Scheduled by brc-data-ops/cron/run_clyfar_submit.sh at 04:15, 10:15,
+# 16:15 and 22:15 UTC. The 4h30 cutoff selects cycles aged 10h15 at those
+# slots, in sync with the Ffion tabs job. See HIBERNATION.md.
 #
-# Usage:
-#   Manual:   sbatch submit_clyfar.sh [YYYYMMDDHH] [--no-retry]
-#   Cron:     15 3,9,15,21 * * * sbatch ~/gits/clyfar/scripts/submit_clyfar.sh
+# Manual: sbatch scripts/submit_clyfar.sh [YYYYMMDDHH] [--no-retry]
 #
 # Arguments:
 #   $1: Optional forecast initialization time (YYYYMMDDHH)
@@ -35,7 +32,8 @@
 #
 # Environment variables required (set in ~/.bashrc_basinwx):
 #   - DATA_UPLOAD_API_KEY
-#   - SYNOPTIC_API_TOKEN (if used)
+# Optional snow initialization uses SYNOPTIC_API_TOKEN or SynopticPy config.
+# Set CLYFAR_INITIALISE_SNOW=0 to disable, or 1 to enable on explicit runs.
 #
 # Upload destinations are NOT an env var here. They come from
 # ~/.config/ubair-website/website_urls (comma-separated, first = primary,
@@ -43,7 +41,7 @@
 # BASINWX_API_URL was retired on 2026-08-13 -- do not reinstate it.
 #
 # Created by: John Lawson & Claude
-# Last updated: 2026-03-07
+# Last updated: 2026-12-17
 #####################################################################
 
 set -euo pipefail  # Exit on error, undefined variables, pipe failures
@@ -137,9 +135,13 @@ done
 if [ -n "$INIT_TIME" ]; then
     echo "Using provided init time: $INIT_TIME"
 else
+    # Scheduled runs opt in. Retries inherit this via --export=ALL.
+    # Explicit historical runs and replay default to no observation request.
+    export CLYFAR_INITIALISE_SNOW="${CLYFAR_INITIALISE_SNOW:-1}"
+
     # Auto-detect most recent GEFS run.
     # Important: use Slurm submit time as anchor so queue delays don't skip cycles.
-    # GEFS runs at 00Z, 06Z, 12Z, 18Z; schedule is 4.5h after cycle availability.
+    # GEFS runs at 00Z, 06Z, 12Z, 18Z. The 4.5 h cutoff precedes rounding.
     SUBMIT_TIME_RAW=""
     SUBMIT_TIME_EPOCH=""
     if [ -n "${SLURM_JOB_ID:-}" ] && command -v scontrol >/dev/null 2>&1; then

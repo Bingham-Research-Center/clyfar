@@ -35,6 +35,7 @@ def test_sbatch_command_disables_uploads(tmp_path):
     joined = " ".join(cmd)
     assert "--parsable" in cmd
     assert "CLYFAR_ENABLE_UPLOAD=0" in joined
+    assert "CLYFAR_INITIALISE_SNOW=0" in joined
     assert "LLM_SKIP_UPLOAD=1" in joined
     assert "CLYFAR_SKIP_INTERNAL_EXPORT=1" in joined
     assert "CLYFAR_ALLOW_INCOMPLETE_ON_FINAL_RETRY=0" in joined

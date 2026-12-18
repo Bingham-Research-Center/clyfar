@@ -73,6 +73,7 @@ Confidence_D11_15: LOW
     )
 
     monkeypatch.setattr(template_script, "REPO_ROOT", repo_root)
+    monkeypatch.setenv("CLYFAR_JSON_TESTS_ROOT", str(data_root))
 
     monkeypatch.setattr(
         sys,

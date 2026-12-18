@@ -73,11 +73,13 @@ from preprocessing.representative_nwp_values import (
     do_nwpval_wind, create_forecast_dataframe, do_nwpval_solar,
     do_nwpval_snow, do_nwpval_mslp, do_nwpval_temp,
 )
+from preprocessing.snow_initialization import initialize_snow_members
 from utils import utils
 from utils.geog_funcs import get_elevations_for_resolutions
 from utils.lookups import Lookup
 from utils.utils import configurable_timer
 from utils.runlog import write_run_summary
+from utils.versioning import get_clyfar_version
 from viz.plotting import plot_meteogram
 from fis.v0p9 import Clyfar
 from viz.possibility_funcs import (plot_percentile_meteogram,
@@ -287,6 +289,9 @@ class ParallelEnsembleProcessor:
             self.lookup.string_dict['solar']["array_name"],
             init_time=self.init_dt
         )
+        missing_native = [h for h in df.attrs.get("solar_estimated_hours", []) if h % 6 == 0]
+        if missing_native:
+            self.logger.warning("Missing native solar member=%s leads=%s", member, missing_native)
         return member, df
 
     def _process_ensemble_member_snow(self, member: str) -> Tuple[str, pd.DataFrame]:
@@ -303,14 +308,13 @@ class ParallelEnsembleProcessor:
                     member = member,
                     do_early = True,
                     do_late = True,
-            # self.init_dt, 0, FORECAST_CONFIG['max_h']['0p25'], self.masks,
-            # FORECAST_CONFIG['delta_h'],
-            # quantile=0.9, member=member
         )
         df = create_forecast_dataframe(
             snow_ts,
-            self.lookup.string_dict['snow']["array_name"]
+            self.lookup.string_dict['snow']["array_name"],
+            init_time=self.init_dt,
         )
+        df.attrs.update(snow_ts.attrs)
         return member, df
 
     def _process_ensemble_member_mslp(self, member: str) -> Tuple[str, pd.DataFrame]:
@@ -623,7 +627,9 @@ def run_singlemember_inference(init_dt: datetime.datetime, member, percentiles,
 
     init_dt should be naive.
     """
-    # Clyfar member name
+    # scikit-fuzzy clears term memberships inside compute() on its 1000th
+    # unique input, before we can read them. Each member has only 104 steps.
+    clyfar.simulation.reset()
     clyfar_member = gefs_to_clyfar_membername(member)
 
     # Some shortcuts
@@ -678,7 +684,7 @@ def run_singlemember_inference(init_dt: datetime.datetime, member, percentiles,
         except (KeyError, IndexError):
             mslp_val = np.nan
         wind_val = safe_loc(all_vrbl_dfs["wind"], wind_, dt)  # already in m/s?
-        # >240h solar values are already handled upstream via local-hour persistence.
+        # After +240 the native six-hour DSWRF windows align with the snow grid.
         solar_val = safe_loc(all_vrbl_dfs["solar"], solar_, dt)  # already w/m2
         temp_val = safe_loc(all_vrbl_dfs["temp"], temp_, dt)  # already in C
 
@@ -857,6 +863,8 @@ def main(dt, clyfar_fig_root, clyfar_data_root,
 
     results = None
     phase_timings = {}
+    snow_init = {"status": "cached" if no_gefs else "disabled"}
+    logger.info("Clyfar v%s init=%s", get_clyfar_version(), init_dt_dict["naive"])
 
     def record_phase(name: str, phase_started: float) -> None:
         elapsed = time.perf_counter() - phase_started
@@ -872,6 +880,12 @@ def main(dt, clyfar_fig_root, clyfar_data_root,
             init_dt_dict['naive'], masks, member_names, variables, ncpus=ncpus,
             testing=testing, serial=args.serial_debug)
         record_phase("gefs_processing_seconds", phase_started)
+
+        snow_init = initialize_snow_members(
+            results["snow"], init_dt_dict["naive"],
+            use_observations=os.getenv("CLYFAR_INITIALISE_SNOW") == "1",
+        )
+        logger.info("Snow initialization: %s", snow_init)
 
         print(f"{init_dt_dict['naive']=}, {masks=}, {member_names=}, "
               f"{ncpus=}, {testing=}")
@@ -1078,7 +1092,7 @@ def main(dt, clyfar_fig_root, clyfar_data_root,
                 logger.error("Export to BasinWx failed: %s", e)
 
     print("Forecast workflow complete for", init_dt_dict['naive'])
-    return {"phase_timings": phase_timings}
+    return {"phase_timings": phase_timings, "snow_initialization": snow_init}
 
 if __name__ == "__main__":
     # TODO - add data & figure paths (set by environment variables at runtime)
@@ -1279,6 +1293,8 @@ if __name__ == "__main__":
             }
             summary = {
                 "run_id": run_id,
+                "clyfar_version": get_clyfar_version(),
+                "snow_initialization": (workflow_result or {}).get("snow_initialization"),
                 "run_type": "smoke" if args.testing else "operational",
                 "cli": {"argv": sys.argv, "args": cli_args},
                 "timing": {

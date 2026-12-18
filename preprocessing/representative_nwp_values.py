@@ -14,9 +14,7 @@ from metpy.units import units
 
 from nwp.download_funcs import load_variable
 from nwp.gefsdata import GEFSData
-from utils.lookups import Lookup, snow_stids
-from preprocessing.representative_obs import do_repval_snow, \
-    get_representative_obs
+from utils.lookups import Lookup
 
 LOCAL_SOLAR_TIMEZONE = "America/Denver"
 SOLAR_PERSISTENCE_CUTOFF_H = 240
@@ -39,32 +37,29 @@ def _fill_late_solar_with_persistence(
     cutoff_h: int = SOLAR_PERSISTENCE_CUTOFF_H,
     local_tz: str = LOCAL_SOLAR_TIMEZONE,
 ) -> pd.DataFrame:
-    """Fill/overwrite >cutoff solar values using deterministic local-hour persistence.
+    """Keep native irradiance. Estimate missing long leads only.
 
-    Build an anchor lookup from valid values at or before ``cutoff_h`` by taking
-    the median for each local clock hour in ``local_tz`` (America/Denver by
-    default). Each forecast timestamp beyond cutoff is then assigned the anchor
-    median for its matching local hour. If a local-hour bin is unavailable in
-    the anchor window, use the nearest available local-hour bin (cyclic over
-    24h), then fall back to the anchor-wide median (or 0.0 if anchor is empty).
-    UTC->local conversion keeps behavior deterministic across MST/MDT.
+    At six-hour boundaries GEFS supplies the preceding six-hour average.
+    The early +3 samples cover the first half of each such window. Use the
+    member's median first-half / full-window ratio for the same UTC slot
+    to estimate missing midpoints. A time zone change cannot shift the sun.
+    Fall back to the early local-hour profile for missing windows.
     """
     if value_col not in solar_df.columns:
         raise KeyError(f"Missing required solar column '{value_col}'.")
 
     out = solar_df.copy()
-    out.index = pd.to_datetime(out.index)
-
     idx_utc = _to_utc_index(out.index)
-    init_utc = pd.Timestamp(init_dt_naive, tz="UTC")
+    out.index = idx_utc.tz_localize(None)
+    init_utc = pd.to_datetime(init_dt_naive, utc=True)
     fxx = np.round((idx_utc - init_utc).total_seconds() / 3600.0).astype(int)
     out["fxx"] = fxx
 
-    anchor_mask = (out["fxx"] <= int(cutoff_h)) & out[value_col].notna()
+    valid = np.isfinite(out[value_col]) & (out[value_col] >= 0)
+    anchor_mask = out["fxx"].between(1, cutoff_h) & valid
     anchor = out.loc[anchor_mask, value_col]
     if anchor.empty:
-        # Preserve deterministic behavior if early data is unexpectedly absent.
-        fallback_value = 0.0
+        fallback_value = np.nan
         hour_lookup = {}
     else:
         anchor_idx_utc = idx_utc[anchor_mask]
@@ -90,13 +85,32 @@ def _fill_late_solar_with_persistence(
             return float(hour_lookup[nearest_hour])
         return float(fallback_value)
 
-    for h in np.arange(cutoff_h + int(delta_h), int(max_h) + 1, int(delta_h), dtype=int):
-        ts_utc = init_utc + pd.Timedelta(hours=int(h))
-        local_hour = int(ts_utc.tz_convert(local_tz).hour)
-        approx_val = _lookup_local_hour(local_hour)
-        out.loc[ts_utc.tz_localize(None), value_col] = float(approx_val)
-        out.loc[ts_utc.tz_localize(None), "fxx"] = int(h)
+    # The first three hours cannot contain more than the full six hours'
+    # energy. Quantiles from different grid cells can violate that bound.
+    half = anchor.loc[out.loc[anchor.index, "fxx"] % 6 == 3]
+    whole = anchor.reindex(half.index + pd.Timedelta(hours=3))
+    whole.index = half.index
+    ratio = (half / whole.where(whole > 0)).clip(0, 2)
+    shape = ratio.groupby(half.index.hour).median()
 
+    native = out.loc[valid, value_col]
+    filled = []
+    for h in range(cutoff_h + delta_h, max_h + 1, delta_h):
+        ts = init_utc + pd.Timedelta(hours=h)
+        key = ts.tz_localize(None)
+        if key in native.index:
+            continue  # Includes a genuine zero.
+        value = _lookup_local_hour(ts.tz_convert(local_tz).hour)
+        if h % 6 == 3:
+            mean = native.get(key + pd.Timedelta(hours=3), np.nan)
+            scale = shape.get(ts.hour, np.nan)
+            if mean == 0:
+                value = 0.0
+            elif np.isfinite(mean):
+                value = mean * scale if np.isfinite(scale) else min(value, 2 * mean)
+        out.loc[key, [value_col, "fxx"]] = [value, h]
+        filled.append(h)
+    out.attrs["solar_estimated_hours"] = filled
     out = out.sort_index()
     out["fxx"] = out["fxx"].astype(int)
     return out
@@ -276,7 +290,8 @@ def process_nwp_timeseries(init_dt_naive: datetime.datetime,
     assert any([do_early, do_late]), "At least one do_early or do_late = True"
     L = Lookup()
 
-    # Extract grid time series using variable-specific query
+    # Snow needs both grids at the same valid time to isolate the grid change.
+    overlap = variable_type == "snow" and do_early and do_late and max_h > 240
     early_series, later_series = get_grid_timeseries(
         init_dt_naive,
         start_h,
@@ -285,7 +300,7 @@ def process_nwp_timeseries(init_dt_naive: datetime.datetime,
         masks,
         delta_h,
         member=member,
-
+        skip_first_0p5=not overlap,
     )
 
     if do_early:
@@ -307,8 +322,18 @@ def process_nwp_timeseries(init_dt_naive: datetime.datetime,
     # TODO - daily values such as near-noon insolation and daily wind values
 
     if do_early and do_late:
-        # Concatenate temporal sequences now we reduced dimension
-        return xr.concat([quantile_early, quantile_later], dim='time')
+        coarse = None
+        if overlap:
+            seam = pd.Timestamp(init_dt_naive) + pd.Timedelta(hours=240)
+            if seam in quantile_later.indexes["time"]:
+                coarse = float(quantile_later.sde.sel(time=seam).item()) * 1000.0
+                quantile_later = quantile_later.drop_sel(time=seam)
+                if not quantile_later.sizes["time"]:
+                    raise TimeoutError("GEFS snow unavailable after the grid transition")
+        combined = xr.concat([quantile_early, quantile_later], dim="time")
+        if coarse is not None and np.isfinite(coarse) and coarse >= 0:
+            combined.attrs["coarse_snow_240_mm"] = coarse
+        return combined
     elif do_early:
         return quantile_early
     elif do_late:
@@ -324,10 +349,7 @@ def do_nwpval_snow(init_dt_naive: datetime.datetime,
                    ) -> xr.DataArray:
     """Compute a representative forecast value for snow depth in the Basin.
 
-    We choose the method used to calculate percentiles as "hazen" because
-    there are sufficient COOP stations to use this method. Just. It
-    is important to capture extremes. We can consider a lower percentile or
-    straight maximum if the current method is too noisy or misses extremes.
+    Reduce the masked grid to its Hazen 75th percentile and convert to mm.
 
     Args:
         init_dt_naive (datetime.datetime): The initial datetime of the forecast.
@@ -341,7 +363,7 @@ def do_nwpval_snow(init_dt_naive: datetime.datetime,
         do_late (bool): Whether to process the lower-resolution (0p5)
             data (> 240 hours). Will skip 240 as that's covered by 0p25.
         initialise_with_obs (bool): Whether to offset the forecast by the
-            current observed representative value.
+            observed value at initialization for single-member callers.
 
     Returns:
         xarray.DataArray: The time series of snow depth in the Basin.
@@ -354,47 +376,21 @@ def do_nwpval_snow(init_dt_naive: datetime.datetime,
                     do_late = do_late, pc_method = "hazen",
                     )
 
-    if initialise_with_obs:
-        # Defer Synoptic import so offline inference/test imports do not perform
-        # credential validation or network access.
-        from obs.download_winters import download_most_recent
-
-        # TODO - fully test and also turn off if zero depth is reachef
-        # Also we need to return the offset amount so it can be be displayed
-        # TODO consider a log file with things like this?
-
-        # Offset the timeseries by the current observed representative value.
-        # This is like a "data assimilation" for the time series
-        # If any snow-depth values are negative, set them to zero.
-
-        # Create a representative snow-depth value
-        # snow_raw = get_representative_obs("snow", 14, snow_stids,
-        #                                         timezone="US/Mountain")
-
-        # If turned off, or too much missing data, this is backup.
-        repr_val = 0
-
-        # Load data via Synoptic Weather API (and SynopticPy)
-        recent_df = download_most_recent("snow", 7,
-                                            snow_stids).df
-        repr_snow = do_repval_snow(recent_df, snow_stids)
-
-        # Use most recent value for "DA"
-        repr_val = float(repr_snow.loc[repr_snow.index[-1]].squeeze())
-
-        # Offset the timeseries by the representative value vs original value
-        offset = float(snow_ts.isel(time=0).sde.values.squeeze()) - repr_val
-
-        # positive means GEFS depth was higher
-        snow_ts = snow_ts - offset
-
-        # TODO - export this offset value for visualisations
-        # Set negative snow-depths to zero
-        snow_ts = snow_ts.where(snow_ts > 0, 0)
-
-    # Convert metres -> millimetres for downstream use
+    # Keep the representative GEFS reduction in mm. The operational driver
+    # applies one shared station estimate after collecting all the members.
+    attrs = snow_ts.attrs
     snow_ts = snow_ts * 1000.0
+    snow_ts.attrs.update(attrs)
+    if (initialise_with_obs and snow_ts.sizes["time"]
+            and snow_ts.time.values[0] == np.datetime64(init_dt_naive)):
+        from preprocessing.snow_initialization import initialize_snow_members
+
+        frame = snow_ts.sde.to_series().to_frame()
+        frame.attrs.update(snow_ts.attrs)
+        initialize_snow_members({member: frame}, init_dt_naive)
+        snow_ts["sde"].values = frame.sde.to_numpy()
     return snow_ts
+
 
 def do_nwpval_wind(init_dt_naive: datetime.datetime,
                    start_h: int, max_h: int, masks: dict,
@@ -440,11 +436,8 @@ def do_nwpval_solar(init_dt_naive: datetime.datetime,
 
     Base values use a basin-mask 0.9 quantile at each forecast timestamp.
 
-    If ``approximate_0p5`` is True, all forecast hours beyond +240 are replaced
-    by deterministic local-hour persistence built from the <=240h segment:
-    per local clock hour (America/Denver), apply the anchor median from the
-    early range. This preserves seasonal/diurnal structure while retaining a
-    recent optical-depth regime proxy at extended leads.
+    With ``approximate_0p5``, retain native six-hour averages beyond
+    +240 and fill only missing samples on the requested time grid.
     """
     solar_ts = process_nwp_timeseries(
                         init_dt_naive, start_h, max_h, masks,
@@ -453,16 +446,7 @@ def do_nwpval_solar(init_dt_naive: datetime.datetime,
                         do_late = do_late, pc_method="hazen",
                         )
 
-    if approximate_0p5:
-        # Keep <=240h quantile values as anchors and overwrite >240h with
-        # deterministic local-hour persistence from that anchor window.
-
-        # Start time
-        if max_h <= 240:
-            return solar_ts
-
-        # Convert to dataframe and fill late range using deterministic
-        # local-hour persistence anchored to <=240h values.
+    if approximate_0p5 and do_late and max_h > SOLAR_PERSISTENCE_CUTOFF_H:
         solar_df = solar_ts.to_dataframe()
         solar_ts = _fill_late_solar_with_persistence(
             solar_df=solar_df,

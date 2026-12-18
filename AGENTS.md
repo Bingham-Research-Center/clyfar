@@ -1,48 +1,52 @@
-# Repository Guidelines
-Date updated: 2026-08-07
+# Operational Clyfar
 
-Minimal cold-start router for the frozen Clyfar fork.
+Preserve accepted behaviour unless the task authorizes a change. This checkout
+feeds cron. Develop in a separate worktree and check the Slurm queue, retries,
+branch and local edits before switching the live revision.
 
-## Read first
-- `HIBERNATION.md`: freeze boundary, seasonal ops state, and safe resume checks.
-- `README.md`: environment, entrypoints, smoke commands, and output defaults.
-- `docs/STORAGE-GUIDE.md`: scratch/archive/cache policy.
-- `docs/TESTING.md`: test conventions.
-- `docs/README.md`: deeper maintained references only when a task needs them.
+## Start here
 
-## Repository boundary
-- Treat this line as maintenance-frozen: preserve the accepted Clyfar/Ffion behavior unless a task explicitly authorizes a science or feature change.
-- Keep source, tests, templates, small required static lookups in `data/geog/`, and concise maintained docs in Git.
-- Keep run data, replay/reforecast results, CASE bundles, figures, logs, Matplotlib state, and Herbie caches outside the checkout.
-- Do not add dated handoffs, session summaries, case-study artifacts, generated notebook output, or speculative roadmaps. Use Git history, `../ceidwad`, `../brc-knowledge`, or the manuscript repo as appropriate.
-- For legacy-checkout cleanup, classify tracked static data, derived outputs, and
-  regenerable caches before acting. Preserve `data/geog/`; relocate reviewed
-  outputs separately; do not bundle a deep Herbie cache into a cross-filesystem
-  move. For high-file-count outputs, stage by same-filesystem rename and use a
-  monitored resumable transfer. Follow `docs/STORAGE-GUIDE.md`.
+- [Runbook](HIBERNATION.md) and [README](README.md) cover cron, smoke runs and
+  publication. [Release methods](docs/RELEASES.md) distinguishes the December 1
+  paper baseline, operational adjustments and replay defaults.
+- [Tests](docs/TESTING.md) and [storage](docs/STORAGE-GUIDE.md) apply to every
+  change. Use [the index](docs/README.md) for deeper references.
+- Follow a cycle from `../brc-data-ops/cron/run_clyfar_submit.sh` through
+  `scripts/submit_clyfar.sh` and `run_gefs_clyfar.py`. Representative inputs
+  live in `preprocessing/`, rules in `fis/v0p9.py`. Preserve spawn guards,
+  init anchoring, retry identity and `nwp/` cache locks.
+- `scripts/push_clyfar_products.py` owns the scheduled export.
+  `scripts/run_llm_stage.sh` runs bundled Ffion. For a retained CASE use
+  `scripts/run_llm_outlook.sh`. The separate Ffion tabs schedule checks the
+  exact expected init. Review both schedules together.
+- Check `.out`, `.err`, `run.json`, member timestamps, export and LLM markers,
+  and receipts on each host. A completed Slurm job can have queued a retry.
 
-## Fast orientation
-- Forecast entrypoint: `run_gefs_clyfar.py`.
-- Winter replay driver: `scripts/run_winter_replay.py`.
-- Ffion wrapper: `scripts/run_llm_outlook.sh`.
-- Verification authority and implementation boundary: `verif/README.md`.
-- Ffion extraction and experiment contracts: `docs/project_overview.md`.
-- Core source: `fis/`, `nwp/`, `preprocessing/`, `obs/`, `viz/`, `utils/`, `export/`.
+## Work safely
 
-## Workflow rules
-- On CHPC, activate Miniforge explicitly when needed: `source ~/software/pkg/miniforge3/etc/profile.d/conda.sh && conda activate clyfar-nov2025`.
-- Prefer `env PYTHONPATH=. pytest ...`; run the `README.md` smoke command before broad runtime changes.
-- For replay triage, inspect exact logs, manifests, quicklooks, and `ledger.csv`; avoid broad scans of replay roots or caches.
-- Avoid recursive `du`/`find` over repo-local caches during cold start. Cache
-  depth can turn a harmless inventory into a long NFS operation.
-- Multiprocessing uses `spawn`; retain `if __name__ == "__main__":` guards.
-- Treat `nwp/` cache/locking edits and `scripts/submit_clyfar.sh` init anchoring carefully.
-- Replay resume is durable only after a ledger `SUCCESS` row or `validated, ledger updated, cache cleanup complete`.
-- Slurm `COMPLETED` does not prove the LLM stage passed; verify explicit markers plus `.out`/`.err`.
-- Use `Uinta` for geography/meteorology; `Uintah` only for civic or human entities.
+- On CHPC run tests, forecasts and plots via Slurm. Activate with
+  `source ~/software/pkg/miniforge3/etc/profile.d/conda.sh && conda activate clyfar-nov2025`.
+  Use `env PYTHONPATH=. pytest -q` and the README upload-disabled smoke.
+- Keep outputs, caches, CASE data, logs and Matplotlib state outside Git and
+  the checkout. Preserve tracked `data/geog/`. Avoid recursive NFS inventories.
+  Classify static data, derived files and Herbie caches separately before cleanup.
+  Stage large output moves by same-filesystem rename and resumable transfer.
+- For `scripts/run_winter_replay.py`, inspect exact logs, manifests, quicklooks
+  and `ledger.csv`. Resume only from ledger `SUCCESS` or
+  `validated, ledger updated, cache cleanup complete`.
+- Use Uinta for geography and meteorology, Uintah for civic or human entities.
 
-## Cross-repo pointers
-- `../ceidwad`: task cards and run reports.
-- `../preprint-clyfar-v0p9`: manuscript source of truth.
-- `../brc-knowledge`: durable research/reference material.
-- `../brc-tools`: shared operational utilities.
+## Ownership
+
+- Keep producer code, contract tests, templates, static lookups and maintained
+  docs here. Send run reports to `../ceidwad` and research notes to
+  `../brc-knowledge`. Exclude dated handoffs, case artifacts and roadmaps.
+- `../preprint-clyfar-v0p9` owns the v1 system paper.
+  `../preprint-clyfar-v0p9-five-winter` owns seasonal reducers, adapters,
+  campaigns, scores and figures. Keep `eval/daily-verification-contract` as
+  migration input. Review operational fixes separately.
+- [Verification](verif/README.md) routes to the versioned scorecard in
+  `../manuscripts/forecast-verification-scorecard/docs/clyfar-scoring.md`.
+  Pin the exact source. [Project overview](docs/project_overview.md) covers
+  Ffion and experiment boundaries. Shared transport lives in `../brc-tools`
+  and ingestion and display in `../ubair-website`.

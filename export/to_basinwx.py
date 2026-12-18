@@ -35,6 +35,7 @@ import numpy as np
 import math
 
 from utils.scenario_clustering import build_clustering_summary
+from utils.utils import create_meteogram_fname
 from utils.versioning import get_clyfar_version
 
 # Import from brc-tools (installed as editable package)
@@ -978,18 +979,26 @@ def export_figures_to_basinwx(
     #                    meteogram_UB-repr_temp_20251130-1800_GEFS.png
     init_pattern = init_dt.strftime('%Y%m%d-%H%M')  # e.g., "20251130-1800"
     init_pattern_alt = init_dt.strftime('%Y%m%d_%H')  # e.g., "20251130_18" for folder names
+    # BasinWx draws these five charts from forecast_gefs_weather_* JSON (P20).
+    local_weather_pngs = {
+        create_meteogram_fname(init_dt, "UB-repr", variable, "GEFS")
+        for variable in ("snow", "mslp", "wind", "solar", "temp")
+    }
 
     logger.info(f"Filtering PNGs for init time: {init_pattern}")
 
-    def matches_init_time(filename: str) -> bool:
-        """Check if filename contains the current run's init time."""
-        return init_pattern in filename or init_pattern_alt in filename
+    def should_send_png(filename: str) -> bool:
+        return (
+            filename.endswith(".png")
+            and (init_pattern in filename or init_pattern_alt in filename)
+            and filename not in local_weather_pngs
+        )
 
     # Collect heatmap PNGs from {fig_root}/heatmap/
     heatmap_dir = os.path.join(fig_root, "heatmap")
     if os.path.isdir(heatmap_dir):
         for f in os.listdir(heatmap_dir):
-            if f.endswith('.png') and matches_init_time(f):
+            if should_send_png(f):
                 fpath = os.path.join(heatmap_dir, f)
                 results["heatmaps"].append(fpath)
                 all_pngs.append(fpath)
@@ -1011,12 +1020,11 @@ def export_figures_to_basinwx(
     for mdir in meteogram_dirs:
         if os.path.isdir(mdir):
             for f in os.listdir(mdir):
-                if f.endswith('.png') and 'meteogram' in f.lower() and f not in seen_files:
-                    if matches_init_time(f):
-                        fpath = os.path.join(mdir, f)
-                        results["meteograms"].append(fpath)
-                        all_pngs.append(fpath)
-                        seen_files.add(f)
+                if 'meteogram' in f.lower() and f not in seen_files and should_send_png(f):
+                    fpath = os.path.join(mdir, f)
+                    results["meteograms"].append(fpath)
+                    all_pngs.append(fpath)
+                    seen_files.add(f)
 
     logger.info(f"Found {len(results['heatmaps'])} heatmaps, "
                 f"{len(results['meteograms'])} meteograms for {init_pattern}")
