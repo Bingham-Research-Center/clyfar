@@ -124,7 +124,7 @@ def initialize_geography(latlons, use_raw_elevations=False):
     # Split between low & high elevation is "elevation_threshold"
     # Use a 2-D filter to take a weighted average of the neighbouring cells
     for res in ['0p25', '0p5']:
-        elev_df[res] = get_elevations_for_resolutions(latlons, res, fdir='data')
+        elev_df[res] = get_elevations_for_resolutions(latlons, res)
         if use_raw_elevations:
             masks[res] = elev_df[res] < GEOGRAPHIC_CONSTANTS['elevation_threshold']
         else:
@@ -207,6 +207,41 @@ def process_member_variable(args):
     elapsed = time.time() - start
     logging.info(f"[WORKER] Completed {variable}/{member} in {elapsed:.1f}s")
     return variable, member, result
+
+def collect_member_tasks(tasks, workers, timeout, *, process=process_member_variable, poll=5):
+    """Preserve completed series across one unexpected pool worker exit.
+
+    Pool replaces dead workers but never resolves the outstanding AsyncResult
+    for the lost task. Keep the original process handles and a result per
+    member/variable. Spawn a fresh pool only for unfinished work.
+    """
+    start = time.monotonic()
+    done = {}
+    for attempt in range(2):
+        with mp.get_context("spawn").Pool(processes=workers) as pool:
+            # multiprocessing.Pool has no public notification for worker loss.
+            original = tuple(pool._pool)
+            pending = {i: pool.apply_async(process, (task,))
+                       for i, task in enumerate(tasks) if i not in done}
+            while pending:
+                for i in list(pending):
+                    if pending[i].ready():
+                        done[i] = pending.pop(i).get()
+                if not pending:
+                    print(f"[MAIN] All {len(tasks)} tasks completed in {time.monotonic() - start:.1f}s")
+                    return [done[i] for i in range(len(tasks))]
+                failed = [(p.pid, p.exitcode) for p in original if p.exitcode is not None]
+                if failed:
+                    logger.error("GEFS worker exited %s, retained %d of %d series, unfinished %s",
+                                 failed, len(done), len(tasks), [tasks[i][:2] for i in pending])
+                    if attempt:
+                        raise TimeoutError("GEFS worker exited again during recovery")
+                    break
+                remaining = timeout - (time.monotonic() - start)
+                if remaining <= 0:
+                    raise TimeoutError(f"Parallel processing timed out after {timeout}s")
+                next(iter(pending.values())).wait(timeout=min(poll, remaining))
+
 
 class ParallelEnsembleProcessor:
     """
@@ -361,28 +396,8 @@ class ParallelEnsembleProcessor:
         total_tasks = len(tasks)
         print(f"[MAIN] Submitting {total_tasks} tasks to {self.process_count} workers...")
 
-        # Use map_async with timeout for better diagnostics
-        TIMEOUT_PER_TASK = 300  # 5 min per task, generous for slow downloads
-        TOTAL_TIMEOUT = max(TIMEOUT_PER_TASK * total_tasks // self.process_count, 5400)  # At least 90 min
-
-        with mp.get_context('spawn').Pool(processes=self.process_count) as pool:
-            async_result = pool.map_async(process_member_variable, tasks)
-
-            # Monitor progress while waiting
-            import time
-            start_time = time.time()
-            while not async_result.ready():
-                elapsed = time.time() - start_time
-                remaining = async_result._number_left if hasattr(async_result, '_number_left') else '?'
-                print(f"[MAIN] Waiting... {elapsed:.0f}s elapsed, ~{remaining} tasks remaining")
-                if elapsed > TOTAL_TIMEOUT:
-                    print(f"[MAIN] TIMEOUT after {elapsed:.0f}s - terminating pool")
-                    pool.terminate()
-                    raise TimeoutError(f"Parallel processing timed out after {TOTAL_TIMEOUT}s")
-                async_result.wait(timeout=60)  # Check every 60s
-
-            results = async_result.get(timeout=60)  # Final get with short timeout
-            print(f"[MAIN] All {total_tasks} tasks completed in {time.time() - start_time:.0f}s")
+        total_timeout = max(300 * total_tasks // self.process_count, 5400)
+        results = collect_member_tasks(tasks, self.process_count, total_timeout)
 
         nested_results = {}
         for variable, member, df in results:
@@ -418,6 +433,39 @@ def parallel_forecast_workflow(init_dt: datetime.datetime, masks: Dict, member_n
         return out
     results = processor.process_variable_member_parallel(member_names, variables)
     return results
+
+class IncompleteForecastError(RuntimeError):
+    """A required GEFS field is still missing after bounded reads."""
+
+
+def check_forecast_inputs(results, init, members, variables, *, testing=False,
+                          allow_incomplete=False):
+    """Check expected valid times independently of any one member's snow grid."""
+    gaps = {}
+    cutoff, end = (FORECAST_CONFIG['max_h'][grid] for grid in ("0p25", "0p5"))
+    for variable in variables:
+        column = L.string_dict[variable]["array_name"]
+        step = 6 if testing else FORECAST_CONFIG["solar_delta_h" if variable == "solar" else "delta_h"]
+        # No solar at f000. Estimates at non-native lead times and the optional
+        # coarse snow overlap are handled by the existing 1.0.8 methods.
+        hours = list(range(step if variable == "solar" else 0, cutoff + 1, step))
+        hours.extend(range(cutoff + 6, end + 1, 6))
+        times = pd.Timestamp(init) + pd.to_timedelta(hours, unit="h")
+        for member in members:
+            frame = results.get(variable, {}).get(member)
+            if frame is None or column not in frame or not frame.index.is_unique:
+                raise IncompleteForecastError(f"Invalid GEFS series {variable}/{member}")
+            missing = ~np.isfinite(frame[column].reindex(times).to_numpy(dtype=float))
+            if missing.all():
+                raise IncompleteForecastError(f"No usable GEFS data for {variable}/{member}")
+            if missing.any():
+                gaps[f"{variable}/{member}"] = [h for h, bad in zip(hours, missing) if bad]
+    if gaps:
+        logger.warning("Incomplete GEFS inputs (lead hours): %s", gaps)
+        if not allow_incomplete:
+            raise IncompleteForecastError(f"Missing GEFS fields in {len(gaps)} series")
+    return gaps
+
 
 # Root directory for image output
 def make_dated_rootdir(rootdir: str, init_dt_dict: dict):
@@ -785,7 +833,7 @@ def run_singlemember_inference(init_dt: datetime.datetime, member, percentiles,
 def main(dt, clyfar_fig_root, clyfar_data_root,
          maxhr='all', ncpus='auto', nmembers=None, visualise=True,
          save=True, verbose=False, testing=False, no_clyfar=False,
-         no_gefs=False, log_fis=False):
+         no_gefs=False, log_fis=False, allow_incomplete=False):
     """Execute parallel operational forecast workflow.
 
     Note:
@@ -863,6 +911,7 @@ def main(dt, clyfar_fig_root, clyfar_data_root,
 
     results = None
     phase_timings = {}
+    input_gaps = None
     snow_init = {"status": "cached" if no_gefs else "disabled"}
     logger.info("Clyfar v%s init=%s", get_clyfar_version(), init_dt_dict["naive"])
 
@@ -881,6 +930,10 @@ def main(dt, clyfar_fig_root, clyfar_data_root,
             testing=testing, serial=args.serial_debug)
         record_phase("gefs_processing_seconds", phase_started)
 
+        input_gaps = check_forecast_inputs(
+            results, init_dt_dict['naive'], member_names, variables,
+            testing=testing, allow_incomplete=allow_incomplete,
+        )
         snow_init = initialize_snow_members(
             results["snow"], init_dt_dict["naive"],
             use_observations=os.getenv("CLYFAR_INITIALISE_SNOW") == "1",
@@ -1092,7 +1145,8 @@ def main(dt, clyfar_fig_root, clyfar_data_root,
                 logger.error("Export to BasinWx failed: %s", e)
 
     print("Forecast workflow complete for", init_dt_dict['naive'])
-    return {"phase_timings": phase_timings, "snow_initialization": snow_init}
+    return {"phase_timings": phase_timings, "snow_initialization": snow_init,
+            "gefs_input_gaps": input_gaps}
 
 if __name__ == "__main__":
     # TODO - add data & figure paths (set by environment variables at runtime)
@@ -1170,7 +1224,6 @@ if __name__ == "__main__":
     summary_root = (os.path.join(args.data_root, "baseline_0_9")
                     if args.testing else args.data_root)
     started_utc = datetime.datetime.utcnow()
-    run_failed = False
     workflow_result = None
     try:
         workflow_result = main(
@@ -1186,49 +1239,20 @@ if __name__ == "__main__":
             no_clyfar=args.no_clyfar,
             no_gefs=args.no_gefs,
             log_fis=args.log_fis,
+            allow_incomplete=args.allow_incomplete,
         )
+    except IncompleteForecastError as e:
+        logging.error("Incomplete GEFS forecast, stopping before export: %s", e)
+        sys.exit(EXIT_CODE_RETRY_404)
     except requests.exceptions.HTTPError as e:
-        # Check if this is a 404 "data not available yet" error
-        if hasattr(e, 'response') and e.response is not None and e.response.status_code == 404:
-            logging.error(f"GEFS data not yet available (404): {e}")
-            if args.allow_incomplete:
-                logging.warning("--allow-incomplete set; proceeding with partial data")
-                print(f"\n{'='*60}")
-                print(f"GEFS DATA INCOMPLETE - PROCEEDING WITH NaNs")
-                print(f"Some forecast hours unavailable; filling with NaN.")
-                print(f"{'='*60}\n")
-                # Don't exit - let processing continue with NaNs
-            else:
-                logging.info(f"Exiting with code {EXIT_CODE_RETRY} to signal retry later")
-                print(f"\n{'='*60}")
-                print(f"GEFS DATA NOT YET AVAILABLE")
-                print(f"The requested forecast data has not been published to NOMADS yet.")
-                print(f"This is normal - long lead times take longer to become available.")
-                print(f"Exiting with code {EXIT_CODE_RETRY} to trigger automatic retry.")
-                print(f"{'='*60}\n")
-                sys.exit(EXIT_CODE_RETRY)
-        else:
-            # Some other HTTP error - treat as failure
-            run_failed = True
+        if e.response is None or e.response.status_code != 404:
             raise
+        logging.error("GEFS data not yet available (404): %s", e)
+        sys.exit(EXIT_CODE_RETRY_404)
     except KeyError as e:
-        # KeyError typically from Herbie when index file is incomplete
-        logging.error(f"Herbie index incomplete (KeyError): {e}")
-        if args.allow_incomplete:
-            logging.warning("--allow-incomplete set; proceeding with partial data")
-            print(f"\n{'='*60}")
-            print(f"HERBIE INDEX INCOMPLETE - PROCEEDING WITH NaNs")
-            print(f"KeyError: {e}")
-            print(f"{'='*60}\n")
-            # Don't exit - let processing continue with NaNs
-        else:
-            print(f"\n{'='*60}")
-            print(f"HERBIE INDEX FILE INCOMPLETE")
-            print(f"The GEFS index (.idx) file may not be fully published yet.")
-            print(f"KeyError: {e}")
-            print(f"Exiting with code {EXIT_CODE_RETRY_HERBIE} to trigger automatic retry.")
-            print(f"{'='*60}\n")
-            sys.exit(EXIT_CODE_RETRY_HERBIE)
+        # A failed workflow has no products, even with --allow-incomplete.
+        logging.error("Herbie index incomplete (KeyError): %s", e)
+        sys.exit(EXIT_CODE_RETRY_HERBIE)
     except (requests.exceptions.Timeout, requests.exceptions.ConnectionError,
             ConnectionResetError) as e:
         # Network errors are usually transient
@@ -1248,11 +1272,8 @@ if __name__ == "__main__":
         print(f"Exiting with code {EXIT_CODE_RETRY_TIMEOUT} to trigger automatic retry.")
         print(f"{'='*60}\n")
         sys.exit(EXIT_CODE_RETRY_TIMEOUT)
-    except Exception:
-        run_failed = True
-        raise
     finally:
-        if not run_failed:
+        if workflow_result is not None:
             finished_utc = datetime.datetime.utcnow()
             cli_args = {
                 "inittime": args.inittime.strftime("%Y%m%d%H"),
@@ -1294,7 +1315,8 @@ if __name__ == "__main__":
             summary = {
                 "run_id": run_id,
                 "clyfar_version": get_clyfar_version(),
-                "snow_initialization": (workflow_result or {}).get("snow_initialization"),
+                "snow_initialization": workflow_result.get("snow_initialization"),
+                "gefs_input_gaps": workflow_result.get("gefs_input_gaps"),
                 "run_type": "smoke" if args.testing else "operational",
                 "cli": {"argv": sys.argv, "args": cli_args},
                 "timing": {

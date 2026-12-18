@@ -4,6 +4,16 @@ Preserve accepted behaviour unless the task authorizes a change. This checkout
 feeds cron. Develop in a separate worktree and check the Slurm queue, retries,
 branch and local edits before switching the live revision.
 
+## Science boundary
+
+Read [the experiment and publication plan](docs/EXPERIMENTS.md) before
+changing the forecast. Preserve the December 1 system for the v1 preprint
+and five-winter evaluation. Test added complexity against that benchmark
+for the v2 paper. Run the 1.1.0 seasonal ppb comparison only from
+`exp/background/dev-pilot` in a separate worktree with archived inputs.
+Its paired file goes to www.basinwx.dev alone. Keep it out of cron,
+CASE, Ffion and operational prefixes.
+
 ## Start here
 
 - [Runbook](HIBERNATION.md) and [README](README.md) cover cron, smoke runs and
@@ -14,7 +24,9 @@ branch and local edits before switching the live revision.
 - Follow a cycle from `../brc-data-ops/cron/run_clyfar_submit.sh` through
   `scripts/submit_clyfar.sh` and `run_gefs_clyfar.py`. Representative inputs
   live in `preprocessing/`, rules in `fis/v0p9.py`. Preserve spawn guards,
-  init anchoring, retry identity and `nwp/` cache locks.
+  init anchoring, retry identity and `nwp/` cache locks. For late files,
+  check source times, `nwp/fetch.py`, worker exits and `gefs_input_gaps`
+  before changing the clock.
 - `scripts/push_clyfar_products.py` owns the scheduled export.
   `scripts/run_llm_stage.sh` runs bundled Ffion. For a retained CASE use
   `scripts/run_llm_outlook.sh`. The separate Ffion tabs schedule checks the

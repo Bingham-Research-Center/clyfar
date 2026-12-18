@@ -7,7 +7,7 @@ for new experiments, event studies, generated artifacts, or broad roadmaps.
 
 ## Frozen baseline
 
-- Clyfar source version `1.0.8`. [Release methods](docs/RELEASES.md)
+- Clyfar source version `1.0.9`. [Release methods](docs/RELEASES.md)
   covers solar, the snow switch and the December 1 control.
 - Current Ffion bundle/tag line: `ffion-v1.1.4`.
 - The exact checked-out revision is always `git rev-parse HEAD`; do not copy a
@@ -35,6 +35,28 @@ therefore select 18Z the previous day, then 00Z, 06Z and 12Z. The independent
 `submit_ffion_tabs.sh` expects those same initializations 40 minutes later.
 Check GEFS availability through +384 h before moving either schedule.
 Observations, road forecasts and HRRR each have their own cadence.
+
+### Diagnosing a late forecast
+
+These slots target a run **10 h 15 min old** by construction. Moving the
+cutoff to 4 h 15 min would advance the target by a full cycle. In a sample
+of twelve December 15–17, 2026 cycles the final required AWS files appeared
+6 h 31 min to 7 h 32 min after initialization. At +4 h 12 min a spot check
+found f003 but no f384 on AWS, NOMADS, Google or Azure. Check the current
+distribution before changing either schedule.
+
+1. Compare the intended UTC cycle, submit time, job start, export, each host's
+   receipt and the separate Ffion markers. Queue delay and narrative timeouts
+   have different remedies from missing source files.
+2. Check object and index timestamps for both grids, members and leads.
+   Inspect the specific field retry messages, worker exits, watchdog, exit 75
+   and `gefs_input_gaps`. Retain the same init across retries.
+3. To test an earlier slot, first log availability without publishing from
+   +8 h 15 min for the explicit intended cycle. Require data and readable
+   indexes through f384 for all 31 members, then measure actual completion
+   and time left for Ffion in an isolated trial. Keep the existing slot as
+   fallback. Plan a joint schedule change with duplicate and skipped cycle
+   checks for both producers if the observations support it.
 
 ## Safe resume
 

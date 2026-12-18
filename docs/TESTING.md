@@ -44,3 +44,11 @@ matching isolated data and figure roots.
 - Encourage agents to add `pytest.ini` and use `pytest -q` for quick iteration.
 
 With this in place, you can iteratively grow coverage while keeping the feedback loop fast and reliable.
+
+## GEFS recovery
+
+Run `env PYTHONPATH=. pytest -q tests/test_fetch_deadline.py tests/test_forecast_completeness.py`
+inside the CHPC allocation. This includes a deliberately terminated child
+process. Compare the README smoke's member Parquets against the accepted
+version on the same input cycle and verify the gaps in `run.json`. The
+smoke alone does not cover the complete 31-member operational run.

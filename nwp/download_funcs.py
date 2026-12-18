@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
+from nwp.fetch import fetch_field
 from nwp.gefsdata import GEFSData
 from utils.lookups import Lookup
 
@@ -72,20 +73,17 @@ def herbie_load_variable(
             resol,
         )
         try:
-            ds = _herbie_fetch_slice(
-                init_dt=init_dt,
-                fxx=int(fxx),  # Convert numpy.int64 to Python int for timedelta
-                product=resol,
-                member=member,
-                query=gefs_query,
-                remove_grib=remove_grib,
+            ds = fetch_field(
+                lambda: _herbie_fetch_slice(
+                    init_dt=init_dt, fxx=int(fxx), product=resol, member=member,
+                    query=gefs_query, remove_grib=remove_grib,
+                ),
+                member=member, fxx=fxx, product=resol, query=gefs_query,
             )
         except Exception as exc:
             logger.error(
-                "Herbie fetch failed for %s f%03d (%s); skipping slice",
-                gefs_query,
-                fxx,
-                exc,
+                "Herbie fetch failed for %s f%03d member=%s product=%s (%s); skipping slice",
+                gefs_query, fxx, member, resol, exc,
             )
             continue
 
@@ -167,13 +165,12 @@ def _legacy_gefs_concat(
         if f < start_h:
             continue
         resol = "atmos.5" if f > 240 else product
-        ds_ts = GEFSData.get_cropped_data(
-            init_dt,
-            fxx=int(f),
-            q_str=q_str,
-            product=resol,
-            remove_grib=remove_grib,
-            member=member,
+        ds_ts = fetch_field(
+            lambda: GEFSData.get_cropped_data(
+                init_dt, fxx=int(f), q_str=q_str, product=resol,
+                remove_grib=remove_grib, member=member,
+            ),
+            member=member, fxx=f, product=resol, query=q_str,
         )
         ds_ts = _normalize_dataset_coords(ds_ts, init_dt, f)
         data_slices.append(ds_ts)
