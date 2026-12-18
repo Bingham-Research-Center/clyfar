@@ -260,6 +260,7 @@ def build_sbatch_command(
         "EXPORT_DIR": str(paths.export_dir),
         "LOG_DIR": str(paths.log_dir),
         "CLYFAR_ENABLE_UPLOAD": "0",
+        "CLYFAR_INITIALISE_SNOW": "0",
         "CLYFAR_SKIP_INTERNAL_EXPORT": "1",
         "CLYFAR_ALLOW_INCOMPLETE_ON_FINAL_RETRY": "0",
         "LLM_SKIP_UPLOAD": "1",
