@@ -8,6 +8,10 @@ in-tree archive.
 
 Read `README.md`, `AGENTS.md`, and `HIBERNATION.md` before using this index.
 
+**[1.1.0, the benchmark and the three papers](EXPERIMENTS.md)** covers
+the dev-only comparison, evidence to date, the December 1 system preprint,
+the five-winter evaluation and the v2 study.
+
 ## Operations and reproducibility
 
 - `docs/STORAGE-GUIDE.md` — CHPC scratch/archive/cache policy and non-repo defaults.

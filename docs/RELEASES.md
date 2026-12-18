@@ -1,5 +1,43 @@
 # Clyfar release methods
 
+The [1.1.0 seasonal background comparison](EXPERIMENTS.md) runs separately
+on archived members and has no effect on these releases.
+
+## 1.0.9
+
+[PR 26](https://github.com/Bingham-Research-Center/clyfar/pull/26) bounds GEFS
+downloads, including the separate pressure path. On CHPC each worker sets a
+120-second alarm around Herbie setup and the read. The alarm repeats after
+five seconds if a library catches it. The worker retries a transient failure
+once after one second, rebuilding the request for that member, product and
+lead. Existing timers take precedence. Threads outside the main thread and
+platforms without interval timers lack this guard. The pool timeout remains
+a last resort. The legacy fallback has the same guard per field.
+
+If a worker exits unexpectedly, retain finished member/variable series and
+restart just the unfinished tasks in a new pool once. A second loss goes to
+the existing whole-run retry. Both pools share the original timeout.
+
+Fresh runs check each requested member against the expected valid times
+before saving, inference or publication. Solar starts one step after
+initialization. The late six-hour grid allows the 1.0.8 solar estimates
+and optional snow overlap fallback. A remaining gap triggers exit 75 and
+the existing same-cycle retry. Only an explicit `--allow-incomplete`
+(the scheduled final attempt by default) permits partial time series.
+An absent, duplicate-index or entirely unusable series stops even that
+attempt. An exception that interrupted the workflow cannot count as a
+successful partial forecast. Inspect `gefs_input_gaps` in `run.json` for
+missing lead hours by variable and member. An empty object means all
+required values were present, null means cached input was not rechecked.
+
+Use the tracked elevations in `data/geog/` alongside the coordinate grids.
+The former path relied on untracked copies and triggered an elevation web
+request on a clean checkout. Both grid masks match the operational copies
+at the 1850 m and 2100 m thresholds.
+
+There is no change to the submission clock, the 1.0.8 input methods,
+the ozone rules or the website contract.
+
 ## 1.0.8
 
 Two representative GEFS inputs change. The Basin mask, four fuzzy inputs,

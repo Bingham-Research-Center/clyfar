@@ -3,10 +3,24 @@
 Clyfar forecasts winter ozone in Utah’s Uinta Basin. For each GEFS ensemble
 member, it reduces snow, pressure, wind and sunlight to basin values, then
 applies fuzzy rules to estimate which ozone categories are possible. The
-operational release is **Clyfar 1.0.8** with FIS `v0p9` and bundled Ffion
-1.1.4. See [release methods](docs/RELEASES.md) for extended solar radiation,
+operational release is **Clyfar 1.0.9** with FIS `v0p9` and bundled Ffion
+1.1.4. See [release methods](docs/RELEASES.md) for bounded GEFS reads, extended solar radiation,
 snow initialization, the grid transition, the simulation cache fix and the
 December 1 paper baseline.
+
+## Why keep Clyfar?
+
+Its four inputs make a forecast traceable and let Ffion work with small
+member series. Keep it as a benchmark and measure whether added complexity
+earns its cost in skill, timeliness and forecaster use. A precise null result
+can save needless complexity. A robust gain can justify a more elaborate model.
+
+**[Experimental 1.1.0 and the three papers](docs/EXPERIMENTS.md)** explains
+the dev-only seasonal background comparison and the evidence required for
+release. Describe the December 1, 2026 system first, evaluate that frozen
+system over five winters, then test each change on the way to v2. Keep the
+[dev pilot](https://github.com/Bingham-Research-Center/clyfar/blob/exp/background/dev-pilot/docs/BACKGROUND-PILOT.md)
+in its own CHPC worktree.
 
 ## Follow one forecast
 
