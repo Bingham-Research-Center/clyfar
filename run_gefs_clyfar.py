@@ -667,6 +667,29 @@ def gefs_to_clyfar_membername(gefs_member: str) -> str:
     else:
         raise ValueError(f"Unknown GEFS member format: {gefs_member}")
 
+def apply_ozone_persistence(output_df: pd.DataFrame, alpha: float) -> pd.DataFrame:
+    """Exponentially smooth ozone_*pc columns in time (opt-in hotfix).
+
+    alpha in (0, 1]: weight on the new value. alpha >= 1 leaves data unchanged.
+    NaNs are skipped and do not reset the memory.
+    """
+    if not 0 < alpha < 1:
+        return output_df
+    cols = [c for c in output_df.columns if c.startswith('ozone_') and c.endswith('pc')]
+    if cols:
+        output_df[cols] = output_df[cols].ewm(alpha=alpha, ignore_na=True).mean().where(
+            output_df[cols].notna())
+    return output_df
+
+
+def _persistence_alpha_from_env() -> float:
+    """CLYFAR_OZONE_PERSISTENCE_ALPHA; unset/invalid means off (1.0)."""
+    try:
+        return float(os.environ.get("CLYFAR_OZONE_PERSISTENCE_ALPHA", "1"))
+    except ValueError:
+        return 1.0
+
+
 def run_singlemember_inference(init_dt: datetime.datetime, member, percentiles,
                                forecast_cache: Optional[Dict[str, Dict[str, pd.DataFrame]]]=None,
                                diagnostics: Optional[List[Dict]] = None,
@@ -800,7 +823,7 @@ def run_singlemember_inference(init_dt: datetime.datetime, member, percentiles,
     # Do we have columns for possibility, etc?
     # Whatever is needed for plotting data
 
-    pass
+    output_df = apply_ozone_persistence(output_df, _persistence_alpha_from_env())
     print("Clyfar inference complete for member",
                 clyfar_member, "driven by GEFS member ", member)
 
