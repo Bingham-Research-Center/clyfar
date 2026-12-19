@@ -32,7 +32,7 @@ def test_get_valid_forecast_init_force_datetime_variants():
 
 
 def test_get_closest_non_nan_within_tolerance_and_nan_when_not():
-    index = pd.date_range("2024-01-01", periods=5, freq="H")
+    index = pd.date_range("2024-01-01", periods=5, freq="h")
     df = pd.DataFrame({"x": [np.nan, 2.0, np.nan, 4.0, 5.0]}, index=index)
     t_query = index[2] + pd.Timedelta(minutes=10)  # near between 2 and 3
 
@@ -46,7 +46,7 @@ def test_get_closest_non_nan_within_tolerance_and_nan_when_not():
 
 
 def test_select_nearest_neighbours_respects_max_diff():
-    src_idx = pd.date_range("2024-01-01 00:00", periods=4, freq="H")
+    src_idx = pd.date_range("2024-01-01 00:00", periods=4, freq="h")
     tgt_idx = pd.to_datetime(["2024-01-01 00:10", "2024-01-01 02:20"])  # closest: 00:00, 02:00
     src = pd.DataFrame({"y": [1, 2, 3, 4]}, index=src_idx)
     tgt = pd.DataFrame(index=tgt_idx)
