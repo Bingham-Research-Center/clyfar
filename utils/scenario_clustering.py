@@ -17,7 +17,7 @@ from scipy.spatial.distance import squareform
 
 
 BLOCK_NAMES = ("days_1_5", "days_6_10", "days_11_15")
-BLOCK_BOUNDS = ((0, 5), (5, 10), (10, None))
+BLOCK_BOUNDS = ((0, 5), (5, 10), (10, 15))
 BLOCK_WEIGHTS = np.array([0.55, 0.30, 0.15], dtype=float)
 
 # Stage-1 strict null-selection (cluster 0)
@@ -37,14 +37,14 @@ SINGLETON_NON_BACKGROUND_LIFT = 0.01
 
 
 def _block_ranges(n_steps: int) -> List[Tuple[str, int, int, float]]:
-    """Return valid block ranges and normalized weights for ``n_steps``."""
+    """Limit the three five-day profiles to the first 15 dates of the daily axis."""
     ranges: List[Tuple[str, int, int, float]] = []
     weights: List[float] = []
 
     for i, ((start, end), name) in enumerate(zip(BLOCK_BOUNDS, BLOCK_NAMES)):
         if start >= n_steps:
             continue
-        stop = n_steps if end is None else min(end, n_steps)
+        stop = min(end, n_steps)
         if stop <= start:
             continue
         ranges.append((name, start, stop, float(BLOCK_WEIGHTS[i])))
