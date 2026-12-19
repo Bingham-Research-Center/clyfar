@@ -46,7 +46,12 @@ def push_forecasts(args, init_dt):
     """Ozone + clustering + weather JSON -> the `forecasts` bucket."""
     from export.to_basinwx import export_all_products
 
-    dailymax_dir = Path(args.data_root) / "dailymax"
+    # A retry can run after the next cycle has replaced the shared latest files.
+    # Never mix a dated archive with tables from another directory.
+    root = Path(args.data_root)
+    run = root / init_dt.strftime("%Y%m%d_%H%MZ_run")
+    tables = run / "parquets" if run.is_dir() or args.require_ensemble else root
+    dailymax_dir = tables / "dailymax"
     if not dailymax_dir.is_dir():
         LOG.error("No daily-max directory at %s -- has the model run for this "
                   "init?", dailymax_dir)
@@ -59,7 +64,26 @@ def push_forecasts(args, init_dt):
         return None
     LOG.info("Loaded %d ensemble member(s) from %s", len(dailymax), dailymax_dir)
 
-    full = _load_member_tables(args.data_root, "clyfar*_df.parquet", "_df")
+    full = _load_member_tables(tables, "clyfar*_df.parquet", "_df")
+    if args.require_ensemble:
+        expected = {f"clyfar{i:03d}" for i in range(31)}
+        if set(dailymax) != expected or set(full) != expected:
+            LOG.error("Expected 31 native and daily members in %s, found %d and %d",
+                      tables, len(full), len(dailymax))
+            return None
+    if full and full.keys() != dailymax.keys():
+        LOG.error("Native and daily member sets differ in %s", tables)
+        return None
+    for member, df in full.items():
+        if df.empty or df.index[0] != init_dt:
+            LOG.error("Expected %s at the start of %s in %s", init_dt, member, tables)
+            return None
+    if any(df.empty for df in dailymax.values()):
+        LOG.error("Empty daily table in %s", dailymax_dir)
+        return None
+    if not full and tables == root and args.upload:
+        LOG.error("Cannot verify initialization from undated daily tables in %s", tables)
+        return None
     if not full:
         LOG.warning("No full-resolution member tables; weather exports will be "
                     "skipped")
@@ -81,26 +105,19 @@ def push_forecasts(args, init_dt):
 
 
 def push_figures(args, init_dt, want_images, want_outlooks):
-    """PNG figures -> `images`; LLM outlook PDFs -> `llm_outlooks`.
-
-    export_figures_to_basinwx does both in one pass and has no per-bucket
-    switch, so when only one is asked for we run it and report what it did
-    rather than pretending to have filtered.
-    """
+    """Respect the selected buckets, including on a same-init retry."""
     from export.to_basinwx import export_figures_to_basinwx
 
     results = export_figures_to_basinwx(
         fig_root=args.fig_root,
         init_dt=init_dt,
         upload=args.upload,
-        json_tests_root=args.json_tests_root,
+        json_tests_root=args.json_tests_root if want_outlooks else None,
+        include_images=want_images,
     )
     LOG.info("  heatmap PNGs    %d", len(results.get("heatmaps", [])))
     LOG.info("  meteogram PNGs  %d", len(results.get("meteograms", [])))
-    LOG.info("  outlook PDFs    %d", len(results.get("outlooks", [])))
-    if want_images and not want_outlooks:
-        LOG.info("Note: --only images also pushed any outlook PDF for this "
-                 "init; export_figures_to_basinwx does not separate them.")
+    LOG.info("  outlook files   %d", len(results.get("outlooks", [])))
     return results
 
 
@@ -123,6 +140,8 @@ def main():
                         help="Default: <data-root>/basinwx_export")
     parser.add_argument("--json-tests-root", default=None,
                         help="Default: <data-root>/json_tests")
+    parser.add_argument("--require-ensemble", action="store_true",
+                        help="Require all 31 native and daily members in this init's archive")
     parser.add_argument("--no-upload", dest="upload", action="store_false",
                         help="Build the files but do not push them")
     args = parser.parse_args()

@@ -65,7 +65,7 @@ def _blockwise_means(values: np.ndarray) -> Dict[str, float]:
     out: Dict[str, float] = {name: float("nan") for name in BLOCK_NAMES}
     for name, start, stop, _ in _block_ranges(len(values)):
         segment = values[start:stop]
-        if segment.size == 0:
+        if not np.isfinite(segment).any():
             out[name] = float("nan")
         else:
             out[name] = float(np.nanmean(segment))
@@ -676,6 +676,11 @@ def _member_p90_peak(
     return float(np.max(p90[valid]))
 
 
+def _profile_value(value: float) -> float | None:
+    """Keep an unsupported block missing in the JSON consumed by Ffion."""
+    return round(value, 3) if np.isfinite(value) else None
+
+
 def _cluster_profile(
     cid: int,
     kind: str,
@@ -718,13 +723,13 @@ def _cluster_profile(
             "risk_level": risk,
         },
         "risk_profile": {
-            "weighted_non_background": round(weighted_non_background, 3),
-            "weighted_moderate": round(weighted_moderate, 3),
-            "weighted_high": round(weighted_high, 3),
-            "weighted_extreme": round(weighted_extreme, 3),
-            "weighted_background": round(weighted_background, 3),
+            "weighted_non_background": _profile_value(weighted_non_background),
+            "weighted_moderate": _profile_value(weighted_moderate),
+            "weighted_high": _profile_value(weighted_high),
+            "weighted_extreme": _profile_value(weighted_extreme),
+            "weighted_background": _profile_value(weighted_background),
             "block_means": {
-                metric_name: {k: round(v, 3) for k, v in values.items()}
+                metric_name: {k: _profile_value(v) for k, v in values.items()}
                 for metric_name, values in block_summary.items()
             },
         },

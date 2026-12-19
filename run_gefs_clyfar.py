@@ -521,49 +521,25 @@ def archive_clyfar_parquets_to_run(
     clyfar_df_dict: Dict[str, pd.DataFrame],
     dailymax_df_dict: Optional[Dict[str, pd.DataFrame]] = None,
 ) -> str:
-    """Archive Clyfar parquets to the per-init _run directory.
+    """Write per-init tables from this run, then refresh the legacy latest copies."""
+    root = Path(clyfar_data_root)
+    archive = root / init_dt.strftime("%Y%m%d_%H%MZ_run") / "parquets"
 
-    Copies parquets to {data_root}/{YYYYMMDD_HHMMZ}_run/parquets/
-    while keeping the current "latest" copies in the root for operational use.
-    Daily-max tables are archived under parquets/dailymax/ when provided.
+    def save_members(tables, folder, suffix):
+        dated = archive / folder
+        latest = root / folder
+        dated.mkdir(parents=True, exist_ok=True)
+        latest.mkdir(parents=True, exist_ok=True)
+        for member, frame in tables.items():
+            name = f"{member}_{suffix}.parquet"
+            frame.to_parquet(dated / name)
+            shutil.copy2(dated / name, latest / name)
+        logger.info("Archived %d %s tables to %s", len(tables), suffix, dated)
 
-    Args:
-        clyfar_data_root: Root data directory (e.g., ~/basinwx-data/clyfar)
-        init_dt: Forecast initialization datetime (naive UTC)
-        clyfar_df_dict: Dictionary of Clyfar member DataFrames
-        dailymax_df_dict: Optional dictionary of daily-max Clyfar member DataFrames
-
-    Returns:
-        Path to the parquets archive directory
-    """
-    run_label = init_dt.strftime('%Y%m%d_%H%MZ')
-    run_dir = os.path.join(clyfar_data_root, f"{run_label}_run")
-    parquets_dir = os.path.join(run_dir, "parquets")
-    utils.try_create(parquets_dir)
-
-    archived_count = 0
-    for clyfar_member in clyfar_df_dict.keys():
-        src = os.path.join(clyfar_data_root, f"{clyfar_member}_df.parquet")
-        dst = os.path.join(parquets_dir, f"{clyfar_member}_df.parquet")
-        if os.path.exists(src):
-            shutil.copy2(src, dst)
-            archived_count += 1
-
-    logger.info(f"Archived {archived_count} parquets to {parquets_dir}")
-
+    save_members(clyfar_df_dict, "", "df")
     if dailymax_df_dict:
-        dailymax_dir = os.path.join(parquets_dir, "dailymax")
-        utils.try_create(dailymax_dir)
-        dailymax_count = 0
-        for clyfar_member in dailymax_df_dict.keys():
-            src = os.path.join(
-                clyfar_data_root, "dailymax", f"{clyfar_member}_dailymax.parquet")
-            dst = os.path.join(dailymax_dir, f"{clyfar_member}_dailymax.parquet")
-            if os.path.exists(src):
-                shutil.copy2(src, dst)
-                dailymax_count += 1
-        logger.info(f"Archived {dailymax_count} dailymax parquets to {dailymax_dir}")
-    return parquets_dir
+        save_members(dailymax_df_dict, "dailymax", "dailymax")
+    return str(archive)
 
 
 def load_forecast_data(
@@ -838,7 +814,7 @@ def main(dt, clyfar_fig_root, clyfar_data_root,
     """Execute parallel operational forecast workflow.
 
     Note:
-        * The testing parameter takes precedence if True over ncpus and nmembers.
+        * Testing limits the forecast to ten members and at most ten workers.
 
     Args:
         dt (datetime.datetime): Initialization datetime for the forecast.
@@ -888,12 +864,11 @@ def main(dt, clyfar_fig_root, clyfar_data_root,
     if testing:
         member_names = member_names[:10]
         member_count = len(member_names)
-        ncpus = 10
-    else:
-        if ncpus in (None, 'auto'):
-            ncpus = member_count * 5  # Adjust for both members and variables
-        else:
-            ncpus = int(ncpus)
+    if ncpus in (None, 'auto'):
+        ncpus = member_count * 5  # One task per member and variable.
+    ncpus = int(ncpus)
+    if testing:
+        ncpus = min(ncpus, 10)
 
     latlons = {
         '0p25': check_and_create_latlon_files("0p25"),
@@ -998,31 +973,8 @@ def main(dt, clyfar_fig_root, clyfar_data_root,
 
         print("Clyfar inference complete for", init_dt_dict['naive'])
 
-        # TODO - save datatables so those can be used to export json files
-        # Each member needs possibility of each category for each time (row)
-        # then with third dimension of ensemble members.
-
         if save:
             phase_started = time.perf_counter()
-            # subfolder for this run
-            # Root gets us to subdir with date
-            # subdir = os.path.join(clyfar_data_root,
-                                  # init_dt_dict['naive'].strftime('%Y%m%d%H'),
-                                  # )
-            subdir = clyfar_data_root
-            utils.try_create(subdir)
-            for clyfar_member, df in clyfar_df_dict.items():
-                df.to_parquet(os.path.join(
-                    subdir, f"{clyfar_member}_df.parquet"))
-            dailymax_dir = os.path.join(subdir, "dailymax")
-            utils.try_create(dailymax_dir)
-            for clyfar_member, df in dailymax_df_dict.items():
-                df.to_parquet(os.path.join(
-                    dailymax_dir, f"{clyfar_member}_dailymax.parquet"))
-            print("Saved Clyfar dataframes to ", subdir)
-            print("Saved daily-max ozone tables to ", dailymax_dir)
-
-            # Archive parquets to _run directory for historical tracking
             archive_dir = archive_clyfar_parquets_to_run(
                 clyfar_data_root, init_dt_dict['naive'], clyfar_df_dict,
                 dailymax_df_dict=dailymax_df_dict)
@@ -1062,6 +1014,9 @@ def main(dt, clyfar_fig_root, clyfar_data_root,
                     plt.close(fig)
                     print("Saved optimist/pessimist plots to ", subdir)
 
+            subdir = os.path.join(clyfar_fig_root, "heatmap")
+            if do_heatmap or do_dailymax_heatmap:
+                utils.try_create(subdir)
             if do_heatmap:
                 heatmap_count = 0
                 for clyfar_member in clyfar_df_dict.keys():
@@ -1072,8 +1027,6 @@ def main(dt, clyfar_fig_root, clyfar_data_root,
                         fname = utils.create_meteogram_fname(init_dt_dict['naive'],
                                         "UB-poss", "ozone",
                                         clyfar_member, actually_heatmap=True,)
-                        subdir = os.path.join(clyfar_fig_root, "heatmap")
-                        utils.try_create(subdir)
                         fpath = os.path.join(subdir, fname)
                         fig.savefig(fpath)
                         plt.close(fig)
@@ -1097,8 +1050,6 @@ def main(dt, clyfar_fig_root, clyfar_data_root,
                         fname = utils.create_meteogram_fname(init_dt_dict['naive'],
                                              "UB-dailymax", "ozone",
                                              clyfar_member, actually_heatmap=True,)
-                        subdir = os.path.join(clyfar_fig_root, "heatmap")
-                        utils.try_create(subdir)
                         fpath = os.path.join(subdir, fname)
                         fig.savefig(fpath)
                         plt.close(fig)
