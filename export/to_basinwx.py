@@ -954,7 +954,7 @@ def export_figures_to_basinwx(
     *,
     include_images: bool = True,
 ) -> Dict[str, List[str]]:
-    """Export meteogram PNGs, plus LLM outlook PDFs, to BasinWx.
+    """Export meteogram PNGs and LLM outlook PDF and Markdown files to BasinWx.
 
     Only uploads files matching the current init_dt to avoid re-uploading old runs.
     Heatmap PNGs ({fig_root}/heatmap/) stay on disk and are not sent (website P39), nor are
@@ -1048,15 +1048,15 @@ def export_figures_to_basinwx(
             if all_outlook_files:
                 logger.info(f"Found {len(all_outlook_files)} outlook files in {llm_text_dir}")
 
-    # Parallel upload with shared session for proper connection cleanup
+    # Try every selected product and mirror before reporting a primary failure.
+    failures = []
     if upload and all_pngs:
         import requests
         import socket
 
         api_key = os.getenv('DATA_UPLOAD_API_KEY')
         if not api_key:
-            logger.warning("DATA_UPLOAD_API_KEY not set, skipping PNG uploads")
-            return results
+            raise RuntimeError("DATA_UPLOAD_API_KEY not set for PNG uploads")
 
         # Fan out to every configured host. This is the bulk images path — the
         # one a forecast run actually exercises — and it read the singular
@@ -1093,9 +1093,7 @@ def export_figures_to_basinwx(
                 if success < len(all_pngs):
                     shortfall = len(all_pngs) - success
                     if role == "PRIMARY":
-                        logger.error(
-                            f"[{role} {base_url}] {shortfall} PNG upload(s) failed"
-                        )
+                        failures.append(f"{success}/{len(all_pngs)} PNG files")
                     else:
                         logger.warning(
                             f"WARNING mirror PNG uploads failed: {shortfall} to {base_url}"
@@ -1111,7 +1109,11 @@ def export_figures_to_basinwx(
             if upload_outlook_to_basinwx(fpath):
                 outlook_success += 1
         logger.info(f"Uploaded {outlook_success}/{len(all_outlook_files)} outlook files")
+        if outlook_success != len(all_outlook_files):
+            failures.append(f"{outlook_success}/{len(all_outlook_files)} outlook files")
 
+    if failures:
+        raise RuntimeError("Primary BasinWx host received " + ", ".join(failures))
     return results
 
 

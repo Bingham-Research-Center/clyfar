@@ -104,3 +104,63 @@ def test_retry_only_collects_the_requested_current_files(tmp_path, only):
     result = push.push_figures(args, INIT, only == "images", only == "llm_outlooks")
     assert result["outlooks"] == ([str(outlook)] if only == "llm_outlooks" else [])
     assert result["meteograms"] == ([str(image)] if only == "images" else [])
+
+
+@pytest.mark.parametrize("damage", ["missing_solar", "stale_daily", "duplicate_hours", None])
+def test_scheduled_archive_contract(publication, monkeypatch, damage):
+    from utils.utils import compute_local_daily_max
+
+    args, export = publication
+    args.require_ensemble = True
+    daily_dir = args.data_root / f"{STAMP}_run" / "parquets" / "dailymax"
+    daily_dir.mkdir(parents=True)
+    times = pd.date_range(INIT, periods=9, freq="3h")
+    fields = [*to_basinwx.WEATHER_VARIABLES, *to_basinwx.OZONE_CATEGORIES,
+              "ozone_10pc", "ozone_50pc", "ozone_90pc"]
+    df = pd.DataFrame(0., index=times, columns=fields)
+    df.loc[times[0]] = float("nan")  # f000 lacks solar and ozone
+    df.loc[times[4], "solar"] = float("nan")  # permitted final-retry gap
+    maxima = compute_local_daily_max(df)
+    full = {f"clyfar{i:03d}": df for i in range(31)}
+    daily = dict.fromkeys(full, maxima)
+    if damage == "missing_solar":
+        full["clyfar019"] = df.drop(columns="solar")
+    elif damage == "stale_daily":
+        daily["clyfar007"] = maxima.assign(ozone_50pc=60.)
+    elif damage == "duplicate_hours":
+        full["clyfar000"] = pd.concat([df.iloc[:1], df])
+    monkeypatch.setattr(push, "_load_member_tables", Mock(side_effect=[daily, full]))
+
+    result = push.push_forecasts(args, INIT)
+    if damage:
+        assert result is None
+        export.assert_not_called()
+    else:
+        export.assert_called_once()
+
+
+@pytest.mark.parametrize("failed", ["primary", "mirror"])
+def test_image_upload_reports_primary_failure_and_attempts_both_hosts(tmp_path, monkeypatch, failed):
+    (tmp_path / "meteogram_UB-pc_ozone_20261206-0600_clyfar001.png").touch()
+    monkeypatch.setenv("BASINWX_API_URLS", "https://primary.invalid,https://mirror.invalid")
+    monkeypatch.setenv("DATA_UPLOAD_API_KEY", "test-key")
+    send = Mock(side_effect=lambda path, session, url, headers: failed not in url)
+    monkeypatch.setattr(to_basinwx, "_upload_single_png", send)
+    if failed == "primary":
+        with pytest.raises(RuntimeError, match="PNG"):
+            to_basinwx.export_figures_to_basinwx(str(tmp_path), INIT)
+    else:
+        to_basinwx.export_figures_to_basinwx(str(tmp_path), INIT)
+    assert send.call_count == 2
+
+
+def test_outlook_retry_reports_partial_upload(tmp_path, monkeypatch):
+    case = tmp_path / f"CASE_{STAMP}" / "llm_text"
+    case.mkdir(parents=True)
+    for ext in ("md", "pdf"):
+        (case / f"LLM-OUTLOOK-{STAMP}.{ext}").touch()
+    send = Mock(side_effect=[True, False])
+    monkeypatch.setattr(to_basinwx, "upload_outlook_to_basinwx", send)
+    with pytest.raises(RuntimeError, match="1/2 outlook"):
+        to_basinwx.export_figures_to_basinwx(str(tmp_path), INIT, json_tests_root=str(tmp_path))
+    assert send.call_count == 2

@@ -42,6 +42,29 @@ def _load_member_tables(data_root, glob_pat, strip_suffix):
     return tables
 
 
+def _validate_member(member, native, daily):
+    """Check scheduled weather and daily products against the same member."""
+    from export.to_basinwx import OZONE_CATEGORIES, WEATHER_VARIABLES
+    from utils.utils import compute_local_daily_max
+
+    if not native.index.is_unique or not native.index.is_monotonic_increasing:
+        LOG.error("Invalid forecast times for %s", member)
+        return False
+    ozone = [*OZONE_CATEGORIES, "ozone_10pc", "ozone_50pc", "ozone_90pc"]
+    missing = set(WEATHER_VARIABLES).union(ozone).difference(native.columns)
+    missing.update(set(ozone).difference(daily.columns))
+    if missing:
+        LOG.error("Missing fields for %s: %s", member, sorted(missing))
+        return False
+    # A retry may have genuine GEFS gaps. Compare the available data, including
+    # missing days, without filling values or changing the forecast.
+    expected = compute_local_daily_max(native, columns=ozone)
+    if not expected.equals(daily[ozone]):
+        LOG.error("Daily ozone does not match native forecast for %s", member)
+        return False
+    return True
+
+
 def push_forecasts(args, init_dt):
     """Ozone + clustering + weather JSON -> the `forecasts` bucket."""
     from export.to_basinwx import export_all_products
@@ -77,6 +100,8 @@ def push_forecasts(args, init_dt):
     for member, df in full.items():
         if df.empty or df.index[0] != init_dt:
             LOG.error("Expected %s at the start of %s in %s", init_dt, member, tables)
+            return None
+        if args.require_ensemble and not _validate_member(member, df, dailymax[member]):
             return None
     if any(df.empty for df in dailymax.values()):
         LOG.error("Empty daily table in %s", dailymax_dir)
