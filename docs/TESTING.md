@@ -1,65 +1,60 @@
-# Testing Primer (pytest)
+# Testing Clyfar
 
-This repo uses pytest for lightweight, fast tests. Start small and keep tests deterministic (no network, no large downloads).
+Run on Slurm from a separate worktree in the [README environment](../README.md#test-on-chpc).
+Use [external paths](STORAGE-GUIDE.md#non-repo-output-rule) for all artifacts
+and caches. Keep unit tests offline. Use `tmp_path` for file fixtures and
+replace transport and observation requests with test doubles.
 
-## CHPC operational checks
+## Release checks
 
-Use a Slurm allocation, the README environment and an external scratch root.
-Run `env PYTHONPATH=. pytest -q tests/test_solar_time_logic.py tests/test_snow_initialization.py tests/test_member_inference.py`
-before the full suite. For a dated forecast with observations enabled set
-`CLYFAR_INITIALISE_SNOW=1` explicitly. The README smoke uses a six-hour
-step. Also check a normal three-hour run across +240 and compare native
-solar windows, snow offsets and the exported weather JSON. For a local
-export use `scripts/push_clyfar_products.py` with `--no-upload` and the
-matching isolated data and figure roots.
+Start with the relevant regressions and then run the full suite. The
+worker-loss test deliberately terminates a child process.
 
-### Ozone memory
+```bash
+export PYTHONDONTWRITEBYTECODE=1
+export PYTEST_ADDOPTS="-p no:cacheprovider"
+env PYTHONPATH=. pytest -q tests/test_solar_time_logic.py tests/test_snow_initialization.py \
+  tests/test_member_inference.py tests/test_ozone_memory.py tests/test_winter_replay.py \
+  tests/test_fetch_deadline.py tests/test_forecast_completeness.py
+env PYTHONPATH=. pytest -q tests/test_scenario_clustering.py tests/test_push_gefs_weather.py \
+  tests/test_forecast_publication.py tests/test_unsent_figures.py
+env PYTHONPATH=. pytest -q
+```
 
-Include `tests/test_ozone_memory.py` and `tests/test_winter_replay.py`.
-Repeat the README smoke with `CLYFAR_OZONE_MEMORY=1`. Use a separate
-output root. On retained operational inputs also run all 31 members with
-`--no-gefs` and memory off and on. Match the new `raw_fis/` tables to
-the control. Recompute native ppb from the effective category heights,
-compare both daily products, confirm weather values are identical and
-check the exact counts above each ppb threshold. Check the locally
-exported CASE and site reader before publication.
+## Paired smoke tests
 
-## Setup & Running
-- Install: `pip install pytest`
-- Run all tests: `pytest`
-- Quiet mode / subset: `pytest -q`, `pytest -k utils`
-- Test layout: place files under `tests/` named `test_*.py`; write functions `def test_*():`.
+Use the two [README submissions](../README.md#test-on-chpc). Check terminal
+Slurm states and both logs. Match each `run.json` to the tested revision,
+initialization, two members and memory setting. Verify empty
+`gefs_input_gaps`, two native and daily tables, nine local forecast JSON
+files and disabled uploads. Compare the memory-on `raw_fis/` tables with
+the memory-off `parquets/` on identical inputs.
 
-## Writing Good Tests
-- Keep them focused (one behavior per test) and fast (<100ms where possible).
-- Use pure, in-memory data. Avoid network, file I/O, and global state.
-- Prefer explicit assertions (`assert result == expected`).
-- Skip heavy dependencies when absent: `pytest.importorskip("xarray")`.
-- Use built-in fixtures like `tmp_path` for temporary files/dirs.
+The smoke job disables station anchoring and uses six-hour steps throughout.
+It writes metadata under `data/baseline_0_9/<init>_smoke/run.json` and
+tables under `data/<init>_run/`. To test station anchoring separately,
+set `CLYFAR_INITIALISE_SNOW=1` on a fresh standard run. Verify the
+[grid change and late solar](../HIBERNATION.md#check-the-weather-charts)
+on that run, which starts with three-hour steps.
 
-## Examples
-- Utilities: see `tests/test_utils.py` for date/time helpers and selectors.
-- Lookups: see `tests/test_lookups.py` for synonym resolution.
-- DataFrame shaping: see `tests/test_preprocessing_dataframe.py` for `create_forecast_dataframe`.
+## Full retained cycle
 
-## Conventions
-- One-liner docstring or comment per non-obvious test.
-- Name tests by behavior: `test_<function>_<case>()`.
-- Group related tests in the same file; split when the file grows too large.
+Use separate external roots for memory off and on. Run all 31 members
+with `--no-gefs` on the same retained representative inputs. Disable uploads
+and set `CLYFAR_SKIP_INTERNAL_EXPORT=1` to test the scheduled export path.
+Use the chosen initialization in `YYYYMMDDHH` form.
 
-## Working With Codex Agents
-- Be explicit about goals: “Add pytest for utils and lookups; no network.”
-- Ask for a plan first (files to add, targets to test, any skips/mocks).
-- Request minimal, fast tests with clear assertions and example commands to run.
-- Share failures verbatim; ask for focused fixes (don’t refactor unrelated code).
-- Encourage agents to add `pytest.ini` and use `pytest -q` for quick iteration.
+```bash
+python scripts/push_clyfar_products.py --init "$INIT" --no-upload --require-ensemble \
+  --data-root "$DATA_ROOT" --fig-root "$FIG_ROOT" --export-dir "$EXPORT_DIR" \
+  --json-tests-root "$JSON_TESTS_ROOT"
+python scripts/sync_case_from_local.py --init "$INIT" --history 1 \
+  --source "$EXPORT_DIR" --target-root "$JSON_TESTS_ROOT"
+```
 
-With this in place, you can iteratively grow coverage while keeping the feedback loop fast and reliable.
-
-## GEFS recovery
-
-Run `env PYTHONPATH=. pytest -q tests/test_fetch_deadline.py tests/test_forecast_completeness.py`
-inside the CHPC allocation. This includes a deliberately terminated child
-process. Compare the README smoke's member Parquets against the accepted
-version on the same input cycle and verify the gaps in `run.json`. The
-smoke alone does not cover the complete 31-member operational run.
+Match the raw tables to the control. Recompute native ppb from effective
+category heights, both daily products and exact member counts over each
+threshold. Verify identical weather values, 96 files in the current CASE
+and a complete run in the site reader. For scenario changes compare group
+membership separately from labels and independently calculate the means
+on dates 1–5, 6–10 and 11–15. Check short, missing and 17-date inputs.
