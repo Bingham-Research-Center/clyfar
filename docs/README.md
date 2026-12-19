@@ -1,33 +1,23 @@
-# Maintained Documentation
-Date updated: 2026-12-17
+# Maintained documentation
 
-The frozen fork keeps only current operational, testing, storage, and core
-method references. Historical plans, session handoffs, event studies, and
-generated artifacts remain available through Git history rather than an
-in-tree archive.
-
-Read `README.md`, `AGENTS.md`, and `HIBERNATION.md` before using this index.
-
-**[1.1.0, the benchmark and the three papers](EXPERIMENTS.md)** covers
-the dev-only comparison, evidence to date, the December 1 system preprint,
-the five-winter evaluation and the v2 study.
+Start with the [README](../README.md), [working instructions](../AGENTS.md)
+and [operator runbook](../HIBERNATION.md). The [experiment plan](EXPERIMENTS.md)
+separates the December 1 benchmark, the dev-only 1.1.0 comparison and
+the three papers.
 
 ## Operations and reproducibility
 
-- `docs/STORAGE-GUIDE.md` — CHPC scratch/archive/cache policy and non-repo defaults.
-- `docs/TESTING.md` — pytest conventions and focused test commands.
-- `docs/setup_conda.md` — Miniforge/Conda environment setup.
-- `docs/replay_resource_profiles.md` — winter replay Slurm profiles.
-- `docs/slurm/clyfar_test.sbatch` — bounded CHPC smoke template.
+- [Storage](STORAGE-GUIDE.md) covers CHPC scratch, archives and cache policy.
+- [Testing](TESTING.md) covers offline checks, the [two-member Slurm job](slurm/clyfar_test.sbatch) and retained-cycle comparisons.
+- [Environment setup](setup_conda.md) describes Miniforge and Conda.
+- [Replay profiles](replay_resource_profiles.md) list Slurm resource choices.
 
-## Implementation and method
+## Methods and interfaces
 
-- [Release methods](RELEASES.md) — operational input changes, fallbacks and the December 1 control.
-- `docs/project_overview.md` — architecture, new-work boundaries, and version/provenance policy.
-- `docs/external_data_references.md` — authoritative GEFS/Herbie data references.
-- `docs/herbie_api_cheatsheet.md` — maintained GEFS/Herbie query patterns.
-- `verif/README.md` — live scorecard authority and evaluation data contract.
+- [Release methods](RELEASES.md) cover operational changes, fallbacks and the paper control.
+- [Project overview](project_overview.md) covers architecture, ownership and provenance.
+- [External data](external_data_references.md) and [Herbie queries](herbie_api_cheatsheet.md) describe GEFS inputs.
+- [Verification](../verif/README.md) identifies the scorecard and forecast data contract.
 
-When changing this set, update this index in the same change. New dated
-handoffs, roadmaps, case reports, and notebook outputs belong outside the
-frozen repository.
+Update this index with the maintained references. Keep generated outputs,
+dated reports and research plans in their owning repositories.

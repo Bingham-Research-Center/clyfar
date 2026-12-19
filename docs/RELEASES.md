@@ -3,6 +3,37 @@
 The [1.1.0 seasonal background comparison](EXPERIMENTS.md) runs separately
 on archived members and has no effect on these releases.
 
+## 1.0.11
+
+[PR 36](https://github.com/Bingham-Research-Center/clyfar/pull/36) limits
+`days_11_15` to positions 11–15 of the existing daily axis. A shorter
+forecast contributes only dates it has. Missing dates keep their positions.
+An unavailable block is JSON `null`. The three weights remain 0.55, 0.30
+and 0.15, renormalised over available blocks within each member.
+
+Later dates still count towards strict background selection and the active
+window for clustering distances. The corrected profile can change severity
+ordering, labels and singleton evidence. Summed support for overlapping
+categories can exceed one. Use the member counts for threshold shares.
+This patch leaves the FIS, ozone memory, GEFS reductions and daily maxima
+unchanged. [Issue 14](https://github.com/Bingham-Research-Center/clyfar/issues/14)
+tracks the wider evaluation of clustering.
+
+The producer writes `<init>_run/parquets/` directly from the run’s frames
+and refreshes the shared latest copies from that archive. Scheduled export
+requires all 31 members in the dated archive. It checks the initialization,
+increasing timestamps, five weather fields and daily ozone maxima against
+the same member’s native table. The final retry can still carry gaps.
+
+Weather percentiles share time alignment and quantile calculation. Empty
+hours remain null. The export stage reports incomplete primary delivery
+of forecast JSON, images or outlooks. Mirrors remain best effort. Check
+receipts on both hosts even after a successful Slurm exit.
+
+For a full rollback, check the queue and retries first and restore the
+annotated `v1.0.10` tree for the next cycle. The ozone-memory switch
+alone has no effect on the scenario time blocks.
+
 ## 1.0.10
 
 ### Ozone memory

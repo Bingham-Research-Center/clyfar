@@ -126,3 +126,28 @@ def test_the_files_have_the_shape_the_website_reads(tmp_path):
     pct = json.loads(open(percentiles).read())
     assert pct["metadata"]["product_type"] == "gefs_weather_percentiles"
     assert pct["weather_percentiles"]["wind"]["p50"][2] == 15.0
+
+
+def test_percentiles_keep_blank_times_and_align_unequal_members(tmp_path):
+    """A missing member step and an all-missing column have different meanings."""
+    import warnings
+
+    pytest.importorskip("brc_tools.download.push_data")
+    from export.to_basinwx import export_gefs_weather_percentiles
+
+    init = datetime(2026, 12, 6, 6)
+    times = pd.DatetimeIndex([init + pd.Timedelta(hours=h) for h in (0, 240, 246, 252)])
+    frames = {
+        "clyfar001": pd.DataFrame({"solar": [np.nan, 80, 0, 240]}, index=times),
+        "clyfar002": pd.DataFrame({"solar": [np.nan, 100, 300]}, index=times.delete(2)),
+    }
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        path = export_gefs_weather_percentiles(frames, init, str(tmp_path), [90, 10, 50])
+    with open(path) as stream:
+        doc = json.load(stream)
+    assert doc["forecast_times"] == times.strftime("%Y-%m-%dT%H:%M:%SZ").tolist()
+    assert doc["weather_percentiles"]["solar"] == {
+        "p90": [None, 98, 0, 294], "p10": [None, 82, 0, 246], "p50": [None, 90, 0, 270],
+    }
+    assert doc["weather_percentiles"]["snow"]["p50"] == []

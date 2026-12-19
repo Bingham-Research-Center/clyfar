@@ -7,8 +7,8 @@ for new experiments, event studies, generated artifacts, or broad roadmaps.
 
 ## Frozen baseline
 
-- Clyfar source version `1.0.10`. [Release methods](docs/RELEASES.md)
-  covers ozone memory, solar, snow and the December 1 control. Check
+- See the [README](README.md) for the producer version. [Release methods](docs/RELEASES.md)
+  cover ozone memory, solar, snow and the December 1 control. Check
   `ozone_memory.enabled` in `run.json` and the 31 `raw_fis/` tables.
   To turn off memory set `CLYFAR_OZONE_MEMORY=0` before submission.
 - Current Ffion bundle/tag line: `ffion-v1.1.4`.
@@ -60,6 +60,30 @@ distribution before changing either schedule.
    fallback. Plan a joint schedule change with duplicate and skipped cycle
    checks for both producers if the observations support it.
 
+## Check the weather charts
+
+On each host compare `/api/weather-forecast/gefs` and
+`/api/weather-forecast/gefs/members` with the same initialization in
+`~/basinwx-data/clyfar/basinwx_export/forecast_gefs_weather_*.json`.
+Match the run, member names, timestamps, units and 31 series. Open
+`/forecast_weather?view=forecasters#gefs-ensemble` and check the displayed
+run. Both the shaded band and the individual lines come from JSON.
+
+- **Solar.** The chart has 105 times. Hour zero is empty. Up to hour 240
+  a three-hour average alternates with the full six-hour average. After
+  hour 240 only six-hour averages remain. Compare the peaks using only
+  six-hour boundaries on both sides. The shorter daytime window can
+  capture a higher peak. Inspect `solar_estimated_hours` on the member’s
+  representative solar Parquet. Hours 243, 249, …, 381 are expected
+  midpoints outside the chart. An estimated multiple of six means that
+  native window was unavailable.
+- **Snow.** Check `snow_initialization` in `run.json`, then `sde_raw_mm`,
+  adjusted `sde` and `coarse_snow_240_mm` on each representative snow
+  table. The first chart point is blank even with a station anchor.
+  After the grid change compare the coarse-grid difference with the
+  adjusted change, allowing for the zero floor. The JSON uses rounded mm.
+  Forecasters see inches. See [release methods](docs/RELEASES.md).
+
 ## Safe resume
 
 1. Verify the checked-out commit, local edits, environment and external product
@@ -71,7 +95,7 @@ distribution before changing either schedule.
    GEFS percentile and member JSON. At season end, check those products on
    both hosts when handing off to the year-round GEFS producer. Read back
    the live entries after a seasonal schedule change.
-4. For the first cycle match the initialization across the job’s `.out` and
+4. For the first two cycles match the initialization across the job’s `.out` and
    `.err`, `STATUS_FORECAST_EXPORT`, `STATUS_LLM_STAGE`, and the per-host
    upload receipts. Retries and downstream warnings can accompany a clean
    Slurm exit. Match `clyfar_version` and `snow_initialization` in
@@ -83,6 +107,30 @@ distribution before changing either schedule.
    `/api/filelist/forecasts`, `/api/filelist/images` and
    `/api/filelist/llm_outlooks`. Open the expected files for that init.
    Check the human Ozone Alert separately with the duty forecaster.
+
+## Logs and recovery
+
+Start with `~/logs/clyfar_submit.log`, then
+`~/logs/basinwx/clyfar_<jobid>.out` and `.err`. Follow any retry job IDs.
+For older jobs see [log rotation](https://github.com/Bingham-Research-Center/brc-data-ops#logs).
+Check `~/logs/ffion/submissions.log`, `~/logs/ffion/slurm-<jobid>.log`
+and `~/logs/basinwx/push_receipts.jsonl`. Match both `describes.gefs`
+and `describes.clyfar` in `/api/llm-forecasts/latest` to the charts.
+
+For a forecast-only retry, inspect the archived producer and files first.
+In a compute allocation use the same revision and initialization. Rehearse
+to a fresh directory with uploads disabled.
+
+```bash
+check_dir=$(mktemp -d "/scratch/general/vast/$USER/clyfar-check.XXXXXXXX")
+python scripts/push_clyfar_products.py --init "${INIT:?set INIT to YYYYMMDDHH}" --only forecasts \
+  --require-ensemble --no-upload --export-dir "$check_dir"
+```
+
+Omitting `--no-upload` publishes. An `--only images` retry excludes
+outlooks. An `--only llm_outlooks` retry selects the exact CASE’s PDF
+and Markdown. If the forecast changed, review the matching CASE,
+outlook, tabs and website caches before reissuing anything.
 
 ## Frozen-repo boundaries
 

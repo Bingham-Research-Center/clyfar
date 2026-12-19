@@ -1,5 +1,4 @@
 # Clyfar Project Overview
-Date updated: 2026-12-17
 
 Clyfar produces wintertime ozone guidance for the Uinta Basin from GEFS
 forecast inputs. It reduces ensemble weather fields to basin-representative
@@ -18,9 +17,11 @@ BasinWx JSON, and can generate a Ffion narrative outlook.
 4. `fis/` evaluates the accepted fuzzy membership functions and rules. The
    maintained production baseline is implemented in `fis/v0p9.py`.
 5. `viz/` creates heatmaps, meteograms, and diagnostic figures.
-6. `export/` writes the BasinWx-compatible forecast representation.
-7. `scripts/run_llm_outlook.sh` assembles the versioned Ffion bundle and invokes
-   the LLM path with uploads disabled by default.
+6. `export/` writes the forecast JSON. `../brc-tools` supplies shared
+   upload transport. `../ubair-website` ingests and displays the products.
+7. `scripts/run_llm_stage.sh` syncs the scheduled CASE and runs bundled Ffion.
+   Use `scripts/run_llm_outlook.sh` for retained cases with uploads off by
+   default. The separate Ffion tabs job runs from `../brc-data-ops`.
 
 ## Main contracts
 

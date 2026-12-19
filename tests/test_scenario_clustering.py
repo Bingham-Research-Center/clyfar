@@ -1,3 +1,5 @@
+import json
+
 import numpy as np
 import pandas as pd
 
@@ -302,3 +304,21 @@ def test_last_five_day_profile_ignores_dates_after_day_15():
     assert profile(17, 0) == reference
     assert profile(17, 1) == reference
     assert profile(12, 0)["block_means"]["high"]["days_11_15"] == 0.15
+
+
+def test_tail_signal_cannot_fill_an_unavailable_profile_block():
+    index = pd.date_range("2026-12-17", periods=17, freq="D")
+    elevated = np.r_[np.zeros(10), np.full(5, np.nan), 1.0, 1.0]
+    member = "clyfar001"
+    summary = build_clustering_summary(
+        norm_init="20261217_1200Z",
+        member_poss={member: _build_poss_df(index, 1 - elevated, elevated, np.zeros(17))},
+        member_percentiles={member: _build_pct_df(index, np.full(17, 45), np.full(17, 55))},
+        weather_data={},
+    )
+
+    assert summary["quality_flags"]["active_window_days"] == 2
+    profile = summary["clusters"][0]["risk_profile"]
+    assert profile["weighted_high"] == 0.0
+    assert profile["block_means"]["high"]["days_11_15"] is None
+    json.dumps(summary, allow_nan=False)

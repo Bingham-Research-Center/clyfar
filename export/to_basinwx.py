@@ -530,15 +530,11 @@ def export_gefs_weather_percentiles(
     all_times_index = all_times_index.sort_values()
     forecast_times = all_times_index.strftime('%Y-%m-%dT%H:%M:%SZ').tolist()
 
-    # Compute percentiles for each weather variable
+    # Align each member once, even when a late step or variable is missing.
+    aligned = [df.reindex(all_times_index) for df in valid_dfs]
     percentile_data = {}
     for var in weather_vars:
-        # Stack all members for this variable: (n_members, n_times)
-        member_values = []
-        for df in valid_dfs:
-            if var in df.columns:
-                reindexed = df.reindex(all_times_index)[var].astype(float)
-                member_values.append(reindexed.to_numpy())
+        member_values = [df[var].to_numpy(dtype=float, na_value=np.nan) for df in aligned if var in df]
 
         if not member_values:
             logger.warning(f"No data for weather variable '{var}'")
@@ -547,16 +543,20 @@ def export_gefs_weather_percentiles(
 
         values_array = np.vstack(member_values)
 
-        # Compute percentiles at each timestep with precision rounding
-        var_percentiles = {}
-        for p in percentiles:
-            pct_values = np.nanpercentile(values_array, p, axis=0)
-            # Round based on variable type
-            var_percentiles[f"p{p}"] = [
-                _round_value(v, var) for v in pct_values
-            ]
-
-        percentile_data[var] = var_percentiles
+        # All requested quantiles share one reduction. Skip empty columns
+        # (including f000) so they remain null and never count as zero.
+        present = ~np.isnan(values_array)
+        complete = present.all(axis=0)
+        partial = present.any(axis=0) & ~complete
+        result = np.full((len(percentiles), len(all_times_index)), np.nan)
+        if complete.any():
+            result[:, complete] = np.percentile(values_array[:, complete], percentiles, axis=0)
+        if partial.any():
+            result[:, partial] = np.nanpercentile(values_array[:, partial], percentiles, axis=0)
+        percentile_data[var] = {
+            f"p{p}": [_round_value(v, var) for v in row]
+            for p, row in zip(percentiles, result)
+        }
 
     payload = {
         "metadata": {
@@ -655,7 +655,7 @@ def export_clustering_summary(
     filename = f"forecast_clustering_summary_{init_str}.json"
     filepath = os.path.join(output_dir, filename)
     with open(filepath, 'w') as f:
-        json.dump(summary, f, indent=2, default=_sanitize_for_json)
+        json.dump(summary, f, indent=2, default=_sanitize_for_json, allow_nan=False)
 
     logger.info(f"Created {filename}")
     return filepath
@@ -725,7 +725,11 @@ def export_all_products(
         all_files = []
         for file_list in results.values():
             all_files.extend(file_list)
-        _parallel_upload_jsons(all_files, "forecasts", max_workers=max_workers)
+        sent = _parallel_upload_jsons(all_files, "forecasts", max_workers=max_workers)
+        if sent != len(all_files):
+            raise RuntimeError(
+                f"Primary BasinWx host received {sent}/{len(all_files)} forecast files"
+            )
 
     return results
 
@@ -946,9 +950,11 @@ def export_figures_to_basinwx(
     init_dt: datetime,
     upload: bool = True,
     max_workers: int = 8,
-    json_tests_root: Optional[str] = None
+    json_tests_root: Optional[str] = None,
+    *,
+    include_images: bool = True,
 ) -> Dict[str, List[str]]:
-    """Export meteogram PNGs, plus LLM outlook PDFs, to BasinWx.
+    """Export meteogram PNGs and LLM outlook PDF and Markdown files to BasinWx.
 
     Only uploads files matching the current init_dt to avoid re-uploading old runs.
     Heatmap PNGs ({fig_root}/heatmap/) stay on disk and are not sent (website P39), nor are
@@ -967,7 +973,8 @@ def export_figures_to_basinwx(
         init_dt: Forecast initialization datetime (used to filter files)
         upload: If True, upload to BasinWx API
         max_workers: Max parallel upload threads (default 8)
-        json_tests_root: Optional path to json_tests directory for PDF uploads
+        json_tests_root: Optional CASE root for PDF and Markdown uploads
+        include_images: Set false for an outlook-only retry
 
     Returns:
         Dictionary with 'heatmaps', 'meteograms', and 'outlooks' keys mapping to file lists
@@ -1014,7 +1021,7 @@ def export_figures_to_basinwx(
 
     # Search all meteogram directories
     seen_files = set()  # Avoid duplicates
-    for mdir in meteogram_dirs:
+    for mdir in (meteogram_dirs if include_images else []):
         if os.path.isdir(mdir):
             for f in os.listdir(mdir):
                 if 'meteogram' in f.lower() and f not in seen_files and should_send_png(f):
@@ -1034,22 +1041,22 @@ def export_figures_to_basinwx(
         llm_text_dir = os.path.join(case_dir, "llm_text")
         if os.path.isdir(llm_text_dir):
             for f in os.listdir(llm_text_dir):
-                if f.startswith('LLM-OUTLOOK-') and f.endswith(('.pdf', '.md')):
+                if f in (f"LLM-OUTLOOK-{init_str}.pdf", f"LLM-OUTLOOK-{init_str}.md"):
                     fpath = os.path.join(llm_text_dir, f)
                     results["outlooks"].append(fpath)
                     all_outlook_files.append(fpath)
             if all_outlook_files:
                 logger.info(f"Found {len(all_outlook_files)} outlook files in {llm_text_dir}")
 
-    # Parallel upload with shared session for proper connection cleanup
+    # Try every selected product and mirror before reporting a primary failure.
+    failures = []
     if upload and all_pngs:
         import requests
         import socket
 
         api_key = os.getenv('DATA_UPLOAD_API_KEY')
         if not api_key:
-            logger.warning("DATA_UPLOAD_API_KEY not set, skipping PNG uploads")
-            return results
+            raise RuntimeError("DATA_UPLOAD_API_KEY not set for PNG uploads")
 
         # Fan out to every configured host. This is the bulk images path — the
         # one a forecast run actually exercises — and it read the singular
@@ -1086,9 +1093,7 @@ def export_figures_to_basinwx(
                 if success < len(all_pngs):
                     shortfall = len(all_pngs) - success
                     if role == "PRIMARY":
-                        logger.error(
-                            f"[{role} {base_url}] {shortfall} PNG upload(s) failed"
-                        )
+                        failures.append(f"{success}/{len(all_pngs)} PNG files")
                     else:
                         logger.warning(
                             f"WARNING mirror PNG uploads failed: {shortfall} to {base_url}"
@@ -1104,7 +1109,11 @@ def export_figures_to_basinwx(
             if upload_outlook_to_basinwx(fpath):
                 outlook_success += 1
         logger.info(f"Uploaded {outlook_success}/{len(all_outlook_files)} outlook files")
+        if outlook_success != len(all_outlook_files):
+            failures.append(f"{outlook_success}/{len(all_outlook_files)} outlook files")
 
+    if failures:
+        raise RuntimeError("Primary BasinWx host received " + ", ".join(failures))
     return results
 
 

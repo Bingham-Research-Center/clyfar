@@ -308,7 +308,8 @@ export CLYFAR_DIR DATA_ROOT FIG_ROOT EXPORT_DIR JSON_TESTS_ROOT
 
 echo "================================================================"
 echo "Exporting forecast data to BasinWx..."
-PUSH_ARGS=()
+# The next stage owns the new outlook. Do not send an earlier one on reissue.
+PUSH_ARGS=(--require-ensemble --only forecasts --only images)
 if [ "$CLYFAR_ENABLE_UPLOAD" = "1" ]; then
     echo "Upload mode: ENABLED"
 else
@@ -330,7 +331,7 @@ if [ $EXPORT_EXIT -ne 0 ]; then
     echo "ALERT_FORECAST_EXPORT_FAILED init=$INIT_TIME exit=$EXPORT_EXIT"
     echo "STATUS_FORECAST_EXPORT=FAILED init=$INIT_TIME exit=$EXPORT_EXIT"
     echo "  Retry without re-running the model:"
-    echo "    scripts/push_clyfar_products.py --init $INIT_TIME"
+    echo "    scripts/push_clyfar_products.py --init $INIT_TIME ${PUSH_ARGS[*]}"
     # Deliberately not fatal: the forecast data is saved locally regardless.
 else
     echo "STATUS_FORECAST_EXPORT=SUCCESS init=$INIT_TIME"

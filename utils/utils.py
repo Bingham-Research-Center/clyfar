@@ -39,7 +39,7 @@ def get_closest_non_nan(df, column, target_time, tolerance):
     if not hasattr(df.index, 'freq') or df.index.freq is None:
         avg_time_diff = (df.index[1] - df.index[0]).total_seconds()
     else:
-        avg_time_diff = df.index.freq.delta.total_seconds()
+        avg_time_diff = pd.Timedelta(df.index.freq).total_seconds()
 
     # Search for the closest non-NaN value within tolerance
     max_shifts = int(tolerance.total_seconds() // avg_time_diff + 1)
