@@ -201,9 +201,9 @@ def plot_ozone_heatmap(df):
     heatmap_data = np.array([df[cat].values for cat in categories])
 
     # Create meshgrid for plotting
-    x = np.arange(len(df.index))
-    y = np.arange(len(categories))
-    X, Y = np.meshgrid(x, y)
+    # Supply explicit edges. Center-based inference collapses a single day.
+    X, Y = np.meshgrid(np.arange(len(df.index) + 1) - .5,
+                       np.arange(len(categories) + 1) - .5)
 
     # Create a custom colormap for each category
     for i, category in enumerate(categories):
@@ -216,7 +216,7 @@ def plot_ozone_heatmap(df):
                            cmap=mcolors.LinearSegmentedColormap.from_list('',
                                                                           ['white', category_colors[category]]),
                            vmin=0, vmax=1,
-                           shading='auto')
+                           shading='flat')
 
     # Add missing data overlay (grey hatched rectangles)
     _add_missing_data_overlay(ax, missing_indices, len(categories), len(df.index))
@@ -254,11 +254,12 @@ def plot_ozone_heatmap(df):
     xpos = None
     if step_hours and step_hours > 0:
         xpos = 240.0 / step_hours
-    if xpos is not None and xpos <= len(df.index):
-        ax.axvline(x=xpos, color='grey', linestyle='--', alpha=0.6)
-        ax.text(xpos, len(category_colors.keys()),
-                "10 days: coarser resolution hereon.", ha='left',
-                va='top', fontsize=8, color='darkgray')
+    ax.set_xlim(-.5, len(df.index) - .5)
+    ax.set_ylim(-.5, len(categories) - .5)
+    if xpos is not None and xpos < len(df.index) - 1:
+        ax.axvline(x=xpos + .5, color='grey', linestyle='--', alpha=0.6)
+        ax.text(xpos + .5, .98, "Coarser grid →", transform=ax.get_xaxis_transform(),
+                ha='right', va='top', fontsize=8, color='dimgray', clip_on=True)
 
     # Adjust layout
     plt.tight_layout()
@@ -299,9 +300,9 @@ def plot_dailymax_heatmap(df):
     heatmap_data = np.array([df[cat].values for cat in categories])
 
     # Create meshgrid for plotting
-    x = np.arange(len(df.index))
-    y = np.arange(len(categories))
-    X, Y = np.meshgrid(x, y)
+    # Supply explicit edges. Center-based inference collapses a single day.
+    X, Y = np.meshgrid(np.arange(len(df.index) + 1) - .5,
+                       np.arange(len(categories) + 1) - .5)
 
     # Create a custom colormap for each category
     for i, category in enumerate(categories):
@@ -314,7 +315,7 @@ def plot_dailymax_heatmap(df):
                            cmap=mcolors.LinearSegmentedColormap.from_list('',
                                                                           ['white', category_colors[category]]),
                            vmin=0, vmax=1,
-                           shading='auto')
+                           shading='flat')
 
     # Add missing data overlay (grey hatched rectangles)
     _add_missing_data_overlay(ax, missing_indices, len(categories), len(df.index))
@@ -351,11 +352,12 @@ def plot_dailymax_heatmap(df):
     xpos = None
     if step_hours and step_hours > 0:
         xpos = 240.0 / step_hours
-    if xpos is not None and xpos <= len(df.index):
-        ax.axvline(x=xpos, color='grey', linestyle='--', alpha=0.6)
-        ax.text(xpos, len(category_colors.keys()),
-                "10 days: coarser resolution hereon.", ha='left',
-                va='top', fontsize=8, color='darkgray')
+    ax.set_xlim(-.5, len(df.index) - .5)
+    ax.set_ylim(-.5, len(categories) - .5)
+    if xpos is not None and xpos < len(df.index) - 1:
+        ax.axvline(x=xpos + .5, color='grey', linestyle='--', alpha=0.6)
+        ax.text(xpos + .5, .98, "Coarser grid →", transform=ax.get_xaxis_transform(),
+                ha='right', va='top', fontsize=8, color='dimgray', clip_on=True)
 
     # Adjust layout
     plt.tight_layout()

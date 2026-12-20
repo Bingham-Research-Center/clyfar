@@ -10,7 +10,7 @@ import pandas as pd
 import xarray as xr
 
 from nwp.fetch import fetch_field
-from nwp.gefsdata import GEFSData
+from nwp.gefsdata import GEFSData, remove_grib_after_read
 from utils.lookups import Lookup
 
 def load_variable(init_dt, start_h, max_h, delta_h, q_str, product,
@@ -123,7 +123,7 @@ def _herbie_fetch_slice(init_dt, fxx, product, member, query, remove_grib):
         member=member,
     )
     # Direct call - Herbie 2025.11.x handles cfgrib internally
-    ds = H.xarray(query, remove_grib=remove_grib)
+    ds = H.xarray(query, remove_grib=remove_grib_after_read(remove_grib))
     return ds
 
 

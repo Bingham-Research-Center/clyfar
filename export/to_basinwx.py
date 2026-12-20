@@ -35,6 +35,7 @@ import numpy as np
 import math
 
 from utils.scenario_clustering import build_clustering_summary
+from preprocessing.solar_windows import three_hour_solar
 from utils.utils import create_meteogram_fname
 from utils.versioning import get_clyfar_version
 
@@ -310,11 +311,13 @@ def export_exceedance_probabilities(
 
     # Compute exceedance probabilities for each threshold
     exceedance_data = {}
+    available = np.isfinite(forecasts_array)
+    counts = available.sum(axis=0)
     for threshold in thresholds:
         # For each day, count how many members exceed threshold
         exceeds = forecasts_array > threshold  # Boolean array
-        exceeds = np.where(np.isnan(forecasts_array), np.nan, exceeds.astype(float))
-        prob_exceed = np.nanmean(exceeds, axis=0)  # Fraction exceeding (0-1)
+        prob_exceed = np.divide((exceeds & available).sum(axis=0), counts,
+                                out=np.full(len(counts), np.nan), where=counts > 0)
         # Round probabilities to 2 decimals (1% resolution)
         exceedance_data[f"{int(threshold)}ppb"] = [
             _round_value(v, "probability") for v in prob_exceed
@@ -332,6 +335,7 @@ def export_exceedance_probabilities(
             "units": "probability (0-1)"
         },
         "forecast_dates": forecast_dates,
+        "reporting_members": counts.tolist(),
         "exceedance_probabilities": exceedance_data
     }
 
@@ -419,6 +423,30 @@ def export_percentile_scenarios(
     return created_files
 
 
+def _solar_display(frames, init_dt, percentiles=None):
+    """Split each member before computing the band. Never split a quantile."""
+    series = [three_hour_solar(df, init_dt) for df in frames]
+    if any(row is None for row in series):
+        return {}
+    matrix = pd.concat(series, axis=1)
+    meta = {
+        "units": "W/m²",
+        "forecast_times": matrix.index.strftime("%Y-%m-%dT%H:%M:%SZ").tolist(),
+        "method": "paired_3h_v1",
+        "estimated_after_hour": 240,
+        "fallback_window_ends_h": sorted({int(h) for df in frames
+                                           for h in df.attrs.get("solar_estimated_hours", [])
+                                           if h % 6 == 0}),
+    }
+    if percentiles is None:
+        meta["values"] = [_round_value(v, "solar") for v in matrix.iloc[:, 0]]
+    else:
+        for p in percentiles:
+            values = matrix.quantile(p / 100, axis=1)
+            meta[f"p{p}"] = [_round_value(v, "solar") for v in values]
+    return {"solar_3h": meta}
+
+
 def export_gefs_weather_members(
     clyfar_df_dict: Dict[str, pd.DataFrame],
     init_dt: datetime,
@@ -471,6 +499,7 @@ def export_gefs_weather_members(
                 "data_source": GEFS_CLYFAR_DATA_SOURCE
             },
             "forecast_times": forecast_times,
+            **_solar_display([df], init_dt),
             "weather": weather_data
         }
 
@@ -569,6 +598,7 @@ def export_gefs_weather_percentiles(
             "data_source": GEFS_CLYFAR_DATA_SOURCE
         },
         "forecast_times": forecast_times,
+        **_solar_display(valid_dfs, init_dt, percentiles),
         "weather_percentiles": percentile_data
     }
 

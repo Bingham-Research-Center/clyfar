@@ -441,6 +441,9 @@ def main() -> None:
     if clustering_file.exists():
         try:
             clustering_summary = json.loads(clustering_file.read_text())
+            # The optional Forecasters comparison has its own group ids.
+            # Keep the bundled prompt on the established assignment.
+            clustering_summary.pop("scenario_tree", None)
         except Exception:
             clustering_summary = {}
 

@@ -21,6 +21,23 @@ env PYTHONPATH=. pytest -q tests/test_scenario_clustering.py tests/test_push_gef
 env PYTHONPATH=. pytest -q
 ```
 
+The synthetic two-member CASE in
+`tests/test_forecast_publication.py::test_two_member_case_contract`
+regenerates all five file groups in a temporary directory. It checks
+the background-only tree, missing day and reporting counts. Extend the
+fixture alongside schema changes. Keep real CASE files external.
+
+For the scheduled path include `tests/test_ozone_start.py`,
+`tests/test_daily_heatmap.py` and `tests/test_scenario_tree.py`.
+Compare modes 1, 2 and 3 from the same archived inputs in separate roots.
+For mode 3 use `CLYFAR_OZONE_SNAPSHOT=auto` with a matching pre-init
+file. Check the digest, exact reports and `fallback_to_mode_1=false` in
+`run.json`. Repeat with an absent path and a future-issued file. Both
+must set the fallback flag and reproduce all mode 1 member tables. Recompute ppb from the effective heights,
+then apply the recorded offset and nonnegative floor. Verify the first
+row remains empty and unsupported rows remain gaps. For a stale or future
+snapshot check exact mode 1 fallback.
+
 ## Paired smoke tests
 
 Use the two [README submissions](../README.md#test-on-chpc). Check terminal
@@ -39,7 +56,8 @@ on that run, which starts with three-hour steps.
 
 ## Full retained cycle
 
-Use separate external roots for memory off and on. Run all 31 members
+Use separate external roots for modes 0, 1 and 3. For the scheduled
+treatment set `CLYFAR_OZONE_MEMORY=3` and `CLYFAR_OZONE_SNAPSHOT=auto`. Run all 31 members
 with `--no-gefs` on the same retained representative inputs. Disable uploads
 and set `CLYFAR_SKIP_INTERNAL_EXPORT=1` to test the scheduled export path.
 Use the chosen initialization in `YYYYMMDDHH` form.

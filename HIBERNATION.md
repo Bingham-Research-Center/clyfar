@@ -1,5 +1,5 @@
 # Clyfar Freeze and Hibernation Runbook
-Updated 2026-12-18
+Updated 2026-12-20
 
 This repository is the maintenance-frozen Clyfar implementation. It preserves
 the accepted forecast, replay, export, and Ffion paths without serving as a home
@@ -9,8 +9,14 @@ for new experiments, event studies, generated artifacts, or broad roadmaps.
 
 - See the [README](README.md) for the producer version. [Release methods](docs/RELEASES.md)
   cover ozone memory, solar, snow and the December 1 control. Check
-  `ozone_memory.enabled` in `run.json` and the 31 `raw_fis/` tables.
-  To turn off memory set `CLYFAR_OZONE_MEMORY=0` before submission.
+  `ozone_memory.method` in `run.json` and the 31 `raw_fis/` tables.
+  Mode 3 uses `light_limited_activation_v2` with the previous hour’s
+  `:42` UTC `ozone_week` file. Verify the issue time, digest, station
+  values and age in `observed_start`. When `fallback_to_mode_1` is true,
+  inspect `observed_start.status` and the `brc-data-ops` ozone-week feed.
+  Expect `asymmetric_activation_v1` in that case. Never replace a missing
+  edition with a later snapshot. To restore the 1.0.11 treatment set
+  `CLYFAR_OZONE_MEMORY=1` before submission. Mode 0 bypasses memory.
 - Current Ffion bundle/tag line: `ffion-v1.1.4`.
 - The exact checked-out revision is always `git rev-parse HEAD`; do not copy a
   mutable SHA into operational data without also recording the working-tree
@@ -69,14 +75,18 @@ Match the run, member names, timestamps, units and 31 series. Open
 `/forecast_weather?view=forecasters#gefs-ensemble` and check the displayed
 run. Both the shaded band and the individual lines come from JSON.
 
-- **Solar.** The chart has 105 times. Hour zero is empty. Up to hour 240
+- **Solar.** The native chart has 105 times. Hour zero is empty. Up to hour 240
   a three-hour average alternates with the full six-hour average. After
   hour 240 only six-hour averages remain. Compare the peaks using only
   six-hour boundaries on both sides. The shorter daytime window can
   capture a higher peak. Inspect `solar_estimated_hours` on the member’s
   representative solar Parquet. Hours 243, 249, …, 381 are expected
   midpoints outside the chart. An estimated multiple of six means that
-  native window was unavailable.
+  native window was unavailable. In 1.2.0 a viewer may instead draw 129
+  three-hour points from `solar_3h`. Compare pairs of values in each
+  member to its native six-hour mean, allowing for integer rounding.
+  Check `fallback_window_ends_h` separately. A half-window shape is an
+  estimate and an absent full window has no measured total.
 - **Snow.** Check `snow_initialization` in `run.json`, then `sde_raw_mm`,
   adjusted `sde` and `coarse_snow_240_mm` on each representative snow
   table. The first chart point is blank even with a station anchor.

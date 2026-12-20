@@ -83,6 +83,7 @@ from utils.versioning import get_clyfar_version
 from viz.plotting import plot_meteogram
 from fis.v0p9 import Clyfar
 from fis.ozone_memory import apply_ozone_memory, memory_metadata
+from preprocessing.ozone_start import ozone_start
 from viz.possibility_funcs import (plot_percentile_meteogram,
                                    plot_possibility_bar_timeseries,
                                    plot_ozone_heatmap, plot_dailymax_heatmap)
@@ -579,7 +580,7 @@ def visualize_results(results: Dict[str, Dict[str, pd.DataFrame]],
             dfs,
             Lookup().get_key(variable, "array_name"),
             title=title,
-            plot_ensemble_mean=True,
+            plot_percentiles=True,
         )
 
         fig.show()
@@ -683,6 +684,8 @@ def run_singlemember_inference(init_dt: datetime.datetime, member, percentiles,
     # Get the datetime of all rows possible (solar not on first)
     indices = all_vrbl_dfs['snow'].index.copy()
     output_df = pd.DataFrame(index=indices)
+    output_df.attrs["solar_estimated_hours"] = list(
+        all_vrbl_dfs["solar"].attrs.get("solar_estimated_hours", []))
 
     poss_records: List[Dict[str, float]] = []
 
@@ -740,6 +743,13 @@ def run_singlemember_inference(init_dt: datetime.datetime, member, percentiles,
 
         if nan_inputs:
             logger.debug(f"NaN inputs at {dt}: {nan_inputs}")
+            # Partial final retries must not let a fuzzy min/max ignore NaN
+            # and produce an apparently supported forecast from a missing field.
+            for var, value in val_map.items():
+                output_df.loc[dt, var] = value
+            output_df.loc[dt, "temp"] = temp_val
+            output_df.loc[dt, ["background", "moderate", "elevated", "extreme"]] = np.nan
+            continue
 
         snow_val = val_map['snow']
         mslp_val = val_map['mslp']
@@ -837,9 +847,9 @@ def main(dt, clyfar_fig_root, clyfar_data_root,
 
     percentiles = [10, 50, 90]
     memory_setting = os.getenv("CLYFAR_OZONE_MEMORY", "0")
-    if memory_setting not in ("0", "1"):
-        raise ValueError("CLYFAR_OZONE_MEMORY must be 0 or 1")
-    use_memory = not no_clyfar and memory_setting == "1"
+    if memory_setting not in ("0", "1", "2", "3"):
+        raise ValueError("CLYFAR_OZONE_MEMORY must be 0, 1, 2 or 3")
+    use_memory = not no_clyfar and memory_setting != "0"
 
     if verbose:
         logging.getLogger().setLevel(logging.DEBUG)
@@ -882,6 +892,18 @@ def main(dt, clyfar_fig_root, clyfar_data_root,
     elev_df, masks = initialize_geography(latlons)
 
     init_dt_dict = utils.get_valid_forecast_init(force_init_dt=dt)
+    anchor = None
+    if use_memory and memory_setting == "3":
+        anchor = ozone_start(os.getenv("CLYFAR_OZONE_SNAPSHOT"), init_dt_dict["naive"])
+    start_ppb = anchor["ppb"] if anchor is not None else None
+    bounded = memory_setting == "2" or start_ppb is not None
+    memory_info = memory_metadata(use_memory, bounded=bounded)
+    if anchor is not None:
+        memory_info["observed_start"] = anchor
+        memory_info["fallback_to_mode_1"] = start_ppb is None
+        if start_ppb is None:
+            logger.warning("Ozone start %s (%s), using mode 1 for all members",
+                           anchor["status"], anchor.get("file", "no snapshot"))
 
     variables = ['wind', 'solar', 'snow', 'mslp', 'temp']
     gefs_data_root = os.getenv(
@@ -949,7 +971,7 @@ def main(dt, clyfar_fig_root, clyfar_data_root,
         # TODO Create daily values
         ############################
 
-        logger.info("Ozone memory: %s", memory_metadata(use_memory))
+        logger.info("Ozone memory: %s", memory_info)
         raw_fis = {}
         clyfar_df_dict = {}
         dailymax_df_dict = {}
@@ -964,7 +986,8 @@ def main(dt, clyfar_fig_root, clyfar_data_root,
                 forecast_data_root=gefs_data_root)
             if use_memory:
                 raw_fis[clyfar_member] = member_df
-                member_df = apply_ozone_memory(member_df, clyfar, percentiles)
+                member_df = apply_ozone_memory(
+                    member_df, clyfar, percentiles, bounded=bounded, start_ppb=start_ppb)
             clyfar_df_dict[clyfar_member] = member_df
             dailymax_df_dict[clyfar_member] = utils.compute_local_daily_max(
                 member_df, target_tz=LOCAL_TIMEZONE)
@@ -1112,7 +1135,7 @@ def main(dt, clyfar_fig_root, clyfar_data_root,
 
     print("Forecast workflow complete for", init_dt_dict['naive'])
     return {"phase_timings": phase_timings, "snow_initialization": snow_init,
-            "gefs_input_gaps": input_gaps, "ozone_memory": memory_metadata(use_memory)}
+            "gefs_input_gaps": input_gaps, "ozone_memory": memory_info}
 
 if __name__ == "__main__":
     # TODO - add data & figure paths (set by environment variables at runtime)
