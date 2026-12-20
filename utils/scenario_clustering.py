@@ -1113,7 +1113,8 @@ def build_clustering_summary(
     summary = {
         "schema_version": "1.3",
         "scenario_tree": scenario_tree(members, index, member_poss, member_percentiles,
-                                       member_valid_day_masks, null_members),
+                                       member_valid_day_masks, null_members,
+                                       higher_threshold=STRICT_OTHER_TARGET + STRICT_TOLERANCE),
         "init": norm_init,
         "method": {
             "stage_1": {

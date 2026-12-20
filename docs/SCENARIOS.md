@@ -40,11 +40,12 @@ group 0 cannot answer how many members show higher ozone.
 
 ## What earns a label?
 
-A **quiet** member has no positive higher support on usable dates.
+A **quiet** member has no higher support above the group 0 tolerance
+(0.000001) on usable dates. Dated counts use the same cutoff.
 **Brief** means its longest stretch of higher support lasts one or two
 consecutive dates. **Sustained** requires three or more. A gap breaks
-a stretch. No supported date means unavailable. Even weak positive
-support can count, including values that round to zero for display.
+a stretch. No supported date means unavailable. Weak support above
+that cutoff can count, including values that round to zero for display.
 These are descriptions of individual members. They do not imply
 threshold crossings or atmospheric persistence. Inspect the dates and
 the strength of the signal.

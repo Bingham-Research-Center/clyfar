@@ -95,3 +95,17 @@ def test_fixed_patterns_are_separate_from_tree_groups_and_strict_background():
     assert t["support"]["merges"][-1]["height"] > .2
     assert t["p50"]["merges"][-1]["height"] == 0
     assert t["over_ppb"]["50"] == [0] * 5
+
+
+def test_memory_traces_in_group_zero_do_not_count_as_higher_support():
+    idx = pd.date_range("2026-12-17", periods=3)
+    base = pd.DataFrame(dict(background=1., moderate=[1e-6, 1e-10, 0.],
+                             elevated=0., extreme=0.), index=idx)
+    poss = {"a": base, "b": base.copy()}
+    poss["b"].iloc[1, 1] = 1.1e-6
+    pc = {m: pd.DataFrame(dict(p50=35., p90=45.), index=idx) for m in poss}
+    t = build_clustering_summary("20261217_1200Z", poss, pc)["scenario_tree"]
+    assert t["background"] == ["a"]
+    assert t["patterns"]["a"]["label"] == "quiet"
+    assert t["patterns"]["b"]["higher_days"] == [1]
+    assert t["higher_category"] == [0, 1, 0]

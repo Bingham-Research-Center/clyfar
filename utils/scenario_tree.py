@@ -48,7 +48,8 @@ def _pattern(dates, usable, higher):
             "gaps": np.flatnonzero(~usable).tolist()}
 
 
-def scenario_tree(members, dates, possibilities, percentiles, valid_day_masks, strict):
+def scenario_tree(members, dates, possibilities, percentiles, valid_day_masks, strict,
+                  *, higher_threshold):
     """Use only shared dates. Keep excluded rows on the grid, outside the tree."""
     cats = ["background", "moderate", "elevated", "extreme"]
     values = np.array([possibilities[m].reindex(dates)[cats].to_numpy(float) for m in members])
@@ -58,7 +59,9 @@ def scenario_tree(members, dates, possibilities, percentiles, valid_day_masks, s
     usable = supported & np.isfinite(median)
     available = usable.any(axis=0)
     n_dates = int(available.sum())
-    higher = supported & (values[:, :, 1:] > 0).any(axis=2)
+    # A decaying memory can leave traces below the group 0 tolerance.
+    # Apply the same test to dated counts and to qualitative labels.
+    higher = supported & (values[:, :, 1:] > higher_threshold).any(axis=2)
     background = np.isin(members, strict) & usable.any(axis=1)
     keep = ~background & (usable.sum(axis=1) >= max(1, MIN_COVERAGE * n_dates))
     common = usable[keep].all(axis=0) & available & keep.any()
@@ -79,6 +82,7 @@ def scenario_tree(members, dates, possibilities, percentiles, valid_day_masks, s
         "missing": counts(~known),
         "unsupported": counts(known & ~supported),
         "higher_category": counts(higher),
+        "higher_threshold": higher_threshold,
         "over_ppb": {str(t): counts(usable & (median > t)) for t in (30, 50, 60, 75)},
         "compared": np.flatnonzero(common).tolist(),
         "min_coverage": MIN_COVERAGE,
