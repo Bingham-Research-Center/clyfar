@@ -15,6 +15,8 @@ import pandas as pd
 from scipy.cluster.hierarchy import fcluster, linkage
 from scipy.spatial.distance import squareform
 
+from utils.scenario_tree import scenario_tree
+
 
 BLOCK_NAMES = ("days_1_5", "days_6_10", "days_11_15")
 BLOCK_BOUNDS = ((0, 5), (5, 10), (10, 15))
@@ -1110,6 +1112,8 @@ def build_clustering_summary(
 
     summary = {
         "schema_version": "1.3",
+        "scenario_tree": scenario_tree(members, index, member_poss, member_percentiles,
+                                       member_valid_day_masks, null_members),
         "init": norm_init,
         "method": {
             "stage_1": {

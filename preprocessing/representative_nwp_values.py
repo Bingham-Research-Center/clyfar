@@ -15,6 +15,7 @@ from metpy.units import units
 from nwp.download_funcs import load_variable
 from nwp.gefsdata import GEFSData
 from utils.lookups import Lookup
+from preprocessing.solar_windows import first_half_ratios
 
 LOCAL_SOLAR_TIMEZONE = "America/Denver"
 SOLAR_PERSISTENCE_CUTOFF_H = 240
@@ -90,8 +91,7 @@ def _fill_late_solar_with_persistence(
     half = anchor.loc[out.loc[anchor.index, "fxx"] % 6 == 3]
     whole = anchor.reindex(half.index + pd.Timedelta(hours=3))
     whole.index = half.index
-    ratio = (half / whole.where(whole > 0)).clip(0, 2)
-    shape = ratio.groupby(half.index.hour).median()
+    shape = first_half_ratios(half, whole)
 
     native = out.loc[valid, value_col]
     filled = []

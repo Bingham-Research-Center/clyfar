@@ -195,3 +195,42 @@ def test_missing_ratio_fallback_cannot_exceed_available_energy():
     )
     filled = _fill_late_solar_with_persistence(base, start, 3, 246)
     assert filled.set_index("fxx").sdswrf.loc[243] == 60.
+
+
+def test_comparable_windows_conserve_energy_and_keep_native_missing():
+    from preprocessing.solar_windows import three_hour_solar
+    start = pd.Timestamp("2026-03-01 18:00")
+    leads = [0, 3, 6, 9, 12, 15, 18, 27, 30, 240, 246, 252, 258, 264]
+    native = pd.DataFrame({"solar": [np.nan, 400, 300, 60, 20, 0, 0, 200, 150,
+                                     140, 180, 0, 12, np.nan]},
+                          index=start + pd.to_timedelta(leads, unit="h"))
+    saved = native.copy()
+    result = three_hour_solar(native, start)
+    pd.testing.assert_frame_equal(native, saved)
+    assert len(result) == 89 and pd.isna(result.iloc[0])
+    np.testing.assert_allclose(result.iloc[1:5], [400, 200, 40, 0])
+    np.testing.assert_allclose(result.iloc[81:85], [240, 120, 0, 0])
+    assert result.iloc[85:].isna().all()  # no shape, then no full window
+    assert three_hour_solar(native.iloc[[0, 2, 4, 9, 10]], start) is None
+
+
+def test_solar_band_from_members_not_percentile_shapes(tmp_path):
+    import json
+    import pytest
+    pytest.importorskip("brc_tools.download.push_data")
+    from export.to_basinwx import export_gefs_weather_members, export_gefs_weather_percentiles
+
+    start = pd.Timestamp("2026-12-01")
+    idx = start + pd.to_timedelta([0, 3, 6, 246], unit="h")
+    frames = {"a": pd.DataFrame({"solar": [np.nan, 400, 200, 100]}, index=idx),
+              "b": pd.DataFrame({"solar": [np.nan, 0, 400, 300]}, index=idx)}
+    frames["a"].attrs["solar_estimated_hours"] = [243, 246]
+    path = export_gefs_weather_percentiles(frames, start, str(tmp_path))
+    with open(path) as stream:
+        doc = json.load(stream)
+    assert doc["weather_percentiles"]["solar"]["p50"][-1] == 200
+    assert doc["solar_3h"]["p50"][-2:] == [100, 300]
+    assert doc["solar_3h"]["fallback_window_ends_h"] == [246]
+    members = export_gefs_weather_members(frames, start, str(tmp_path))
+    with open(members[0]) as stream:
+        assert json.load(stream)["solar_3h"]["values"][-2:] == [200, 0]

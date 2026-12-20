@@ -19,7 +19,7 @@ def test_prompt_includes_versions_and_local_file_index(tmp_path, monkeypatch):
         (d / f"{sub}_sample.json").write_text("{}", encoding="utf-8")
 
     clustering_path = current_case / f"forecast_clustering_summary_{current_init}.json"
-    clustering_path.write_text('{"clusters": []}', encoding="utf-8")
+    clustering_path.write_text('{"clusters": [], "scenario_tree": {"method": "dated_trajectories_v1"}}', encoding="utf-8")
 
     previous_init = "20251231_1800Z"
     previous_case = data_root / f"CASE_{previous_init}" / "llm_text"
@@ -98,6 +98,8 @@ Confidence_D11_15: LOW
     assert "## Ffion Bundle" in output
     assert str(ffion_manifest) in output
     assert str(clustering_path) in output
+    assert "scenario_tree" not in output
+    assert "dated_trajectories_v1" not in output
     assert str(previous_case / f"LLM-OUTLOOK-{previous_init}.md") in output
     assert f"Forecaster: Ffion v9.9.0 and Clyfar v{get_clyfar_version()}" in output
 

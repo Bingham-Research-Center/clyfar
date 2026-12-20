@@ -3,6 +3,7 @@ from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -164,3 +165,30 @@ def test_outlook_retry_reports_partial_upload(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="1/2 outlook"):
         to_basinwx.export_figures_to_basinwx(str(tmp_path), INIT, json_tests_root=str(tmp_path))
     assert send.call_count == 2
+
+
+def test_two_member_case_contract(tmp_path):
+    """Generate the minimal reference CASE from current serializers."""
+    import json
+    from scripts.sync_case_from_local import gather_matches
+
+    dates = pd.date_range(INIT.date(), periods=3)
+    member = pd.DataFrame(dict(background=[1., 1., np.nan], moderate=0.,
+                               elevated=0., extreme=0., ozone_10pc=25.,
+                               ozone_50pc=35., ozone_90pc=45.), index=dates)
+    member.iloc[-1] = np.nan
+    weather = pd.DataFrame(0., columns=list(to_basinwx.WEATHER_VARIABLES),
+                           index=pd.date_range(INIT, periods=5, freq="3h"))
+    weather.iloc[0] = np.nan
+    names = ["clyfar000", "clyfar001"]
+    to_basinwx.export_all_products(dict.fromkeys(names, member), INIT, str(tmp_path),
+                                   clyfar_df_dict=dict.fromkeys(names, weather), upload=False)
+    groups = gather_matches(tmp_path, STAMP)
+    assert {k: len(v) for k, v in groups.items()} == dict(
+        possibilities=2, percentiles=2, clustering=1, weather=3, probs=1)
+    tree = json.loads(groups["clustering"][0].read_text())["scenario_tree"]
+    assert tree["background"] == names and not tree["members"]
+    assert tree["reporting"] == [2, 2, 0]
+    probs = json.loads(groups["probs"][0].read_text())
+    assert probs["reporting_members"] == tree["reporting"]
+    assert probs["exceedance_probabilities"]["50ppb"] == [0., 0., None]

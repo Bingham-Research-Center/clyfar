@@ -108,6 +108,7 @@ def member_weather_frame(
     # The ozone loop skips the first time, so its files carry nothing there.
     if len(frame):
         frame.iloc[0] = np.nan
+    frame.attrs["solar_estimated_hours"] = list(series["solar"].attrs.get("solar_estimated_hours", []))
     return frame
 
 
