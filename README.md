@@ -1,21 +1,32 @@
 # Clyfar
 
-Clyfar forecasts winter ozone in Utah’s Uinta Basin. For each of 31 GEFS
-members, it reduces snow depth, wind, pressure and sunlight to Basin values.
-Fuzzy rules give the support for four ozone categories. Scheduled runs carry
-that support forward within each member before calculating ppb and daily
-maxima. A category’s support is a possibility. A threshold share is the
-fraction of reporting members whose daily maximum p50 exceeds the threshold.
-
-**Clyfar 1.2.0** (review candidate) uses FIS `v0p9` and bundled Ffion 1.1.4.
-[Release methods](docs/RELEASES.md) cover the solar estimates, observation-start
-trial, input adjustments and rollback. [Scenario Q&A](docs/SCENARIOS.md)
-explains the two trees, group 0 and dated counts. The scheduled memory
-setting and established scenario assignments remain the controls.
+**Clyfar 1.2.0** forecasts winter ozone in Utah’s Uinta Basin using
+31 GEFS members. Each member supplies representative snow depth, wind,
+pressure and sunlight to FIS `v0p9`. Daily maxima are computed in local
+time. A category value expresses fuzzy support. A threshold share counts
+reporting members whose daily maximum p50 exceeds the threshold.
 
 [Daily maximum ozone forecast](https://www.basinwx.com/forecast_air_quality) ·
 [GEFS weather charts](https://www.basinwx.com/forecast_weather?view=forecasters#gefs-ensemble) ·
 [Operator runbook](HIBERNATION.md)
+
+## What changed in 1.2.0?
+
+- **Ozone.** Scheduled runs use the median of recent station observations
+  as a starting constraint and limit subsequent increases by available
+  sunlight. An unusable snapshot automatically restores the 1.0.11
+  memory method for that run. Check `ozone_memory.method`, `observed_start`
+  and `fallback_to_mode_1` in `run.json`. [Methods and rollback](docs/RELEASES.md)
+  describe the provisional rate, station screen and below-background offset.
+- **Solar.** The weather export includes three-hour means for the chart.
+  After hour 240 it estimates the shape within each six-hour interval
+  from the same member’s earlier days. Native weather and the forecast
+  cadence are preserved. [Check the transition](HIBERNATION.md#check-the-weather-charts).
+- **Scenarios.** The [clustering Q&A](docs/SCENARIOS.md) explains why
+  members with similar peaks on different dates can form different
+  branches. The optional tree sets strict background runs aside as group 0,
+  then compares cuts into two through five branches. The established
+  assignments still feed bundled Ffion 1.1.4.
 
 ## Follow one forecast
 
@@ -26,12 +37,14 @@ setting and established scenario assignments remain the controls.
 | Outlook | `scripts/run_llm_stage.sh` | Local CASE, validated Markdown and PDF |
 | Short text | `brc-data-ops/cron/submit_ffion_tabs.sh` | Separate Ffion job matching the same GEFS and Clyfar initialization |
 
-The weather JSON retains native snow and solar. After hour 240 GEFS
-changes grids and supplies only six-hour means for solar. A compatible
-viewer can use the separate three-hour display series. Compare the original
-six-hour windows on both sides of the change when checking GEFS itself. Snow depth starts from station reports when available and
-uses changes on the same grid across the transition. See the
-[weather checks](HIBERNATION.md#check-the-weather-charts) for a suspected stale chart.
+Run the scheduled wrapper without a date for the normal cycle. It uses
+Slurm submission time to choose the GEFS initialization. Retries inherit
+that initialization and the selected memory mode. Direct Python runs,
+explicitly dated submissions and winter replay default to memory off.
+To reproduce the scheduled ozone treatment on retained inputs set
+`CLYFAR_OZONE_MEMORY=3` and `CLYFAR_OZONE_SNAPSHOT=auto` or provide the
+archived file path. Use isolated roots and disable uploads as described in
+the [test guide](docs/TESTING.md#full-retained-cycle).
 
 ## Test on CHPC
 
@@ -43,11 +56,11 @@ source ~/software/pkg/miniforge3/etc/profile.d/conda.sh
 conda activate clyfar-nov2025
 export PYTHONDONTWRITEBYTECODE=1
 export MPLCONFIGDIR="${TMPDIR:-/tmp}/clyfar-mpl-$SLURM_JOB_ID"
-env PYTHONPATH=. pytest -q -p no:cacheprovider tests/test_versioning.py tests/test_storage_defaults.py
+env PYTHONPATH=. pytest -q -p no:cacheprovider
 ```
 
-From the worktree root, submit a two-member smoke test. It fetches GEFS
-inputs, disables uploads and writes to
+From the worktree root, submit paired two-member control runs. Each
+fetches GEFS inputs, disables uploads and writes to
 `/scratch/general/vast/$USER/clyfar/smoke/<jobid>/`. Set the account and
 partition on `sbatch` if needed.
 
@@ -59,6 +72,8 @@ CLYFAR_OZONE_MEMORY=1 sbatch docs/slurm/clyfar_test.sbatch 2024010100
 
 Check both jobs’ `clyfar_smoke_<jobid>.out` and `.err` under
 `~/logs/basinwx/`, then compare the two [smoke outputs](docs/TESTING.md).
+For the scheduled path, run the [retained-cycle test](docs/TESTING.md#full-retained-cycle)
+with a matching ozone snapshot and repeat with a missing snapshot.
 See [environment setup](docs/setup_conda.md) for a new installation.
 
 ## Other workflows

@@ -3,23 +3,21 @@
 Cron runs from `~/gits/clyfar`. Develop in a separate worktree. Preserve
 accepted behaviour unless the task authorizes a change.
 
-## Before changing or deploying
+## Release checklist
 
-- Read the [runbook](HIBERNATION.md), [test guide](docs/TESTING.md) and
-  [storage guide](docs/STORAGE-GUIDE.md). Use the [README](README.md) for
-  environment setup and the upload-disabled smoke. On CHPC run tests,
-  forecasts and plots on Slurm. Run `env PYTHONPATH=. pytest -q` in
-  `clyfar-nov2025` with external caches.
-- Check branch, HEAD, local edits, queue and same-init retries before
-  switching the live revision. A completed job can have submitted a retry.
-  Verify the deployed tree against the tested commit. Match `__version__`
-  to the annotated `vX.Y.Z` tag. Version FIS and Ffion separately.
-- Read [experiments](docs/EXPERIMENTS.md) and [release methods](docs/RELEASES.md)
-  before changing forecasts. Preserve the December 1 system for the v1 paper
-  and five-winter evaluation. Test added complexity against it for v2.
-  Run the 1.1.0 seasonal ppb pilot only on `exp/background/dev-pilot` in
-  another worktree with archived inputs. Send its paired file only to
-  www.basinwx.dev. Keep it out of cron, CASE, Ffion and operational prefixes.
+1. Read the [runbook](HIBERNATION.md), [tests](docs/TESTING.md) and
+   [storage guide](docs/STORAGE-GUIDE.md). On CHPC run tests, forecasts
+   and plots on Slurm in `clyfar-nov2025` with external caches.
+   Follow the [README](README.md#test-on-chpc) for `env PYTHONPATH=. pytest -q`
+   and the upload-disabled controls. Exercise the scheduled ozone path
+   on a retained cycle with both an eligible and a rejected snapshot.
+2. Check branch, HEAD, local edits, queue and same-init retries before
+   switching the live revision. A completed job can have submitted a retry.
+   Verify the deployed tree against the tested commit. Match `__version__`
+   to the annotated `vX.Y.Z` tag. Version FIS and Ffion separately.
+3. Verify the first two cycles using the [runbook](HIBERNATION.md#safe-resume).
+   Check Slurm, both logs, member timestamps, export and LLM markers,
+   upload receipts and served products on **each** host.
 
 ## Trace a cycle
 
@@ -27,15 +25,28 @@ accepted behaviour unless the task authorizes a change.
   → `run_gefs_clyfar.py`. Preserve spawn guards, submit-time anchoring,
   retry identity and cache locks. For late files check source times,
   `nwp/fetch.py`, worker exits and `gefs_input_gaps` before changing clocks.
-- Inputs live in `preprocessing/`, rules in `fis/v0p9.py`. Scheduled
-  `fis/ozone_memory.py` adjusts strengths before ppb and daily maxima.
-  Compare the same run’s `raw_fis/` and `parquets/`.
+- Inputs live in `preprocessing/`, rules in `fis/v0p9.py`. Check
+  `run.json` for the snapshot, age, stations and actual memory method.
+  Scheduled mode 3 uses `preprocessing/ozone_start.py` and
+  `fis/ozone_memory.py`. Unavailable observations restore mode 1.
+  Compare `raw_fis/` with `parquets/`, including `ozone_offset_ppb`.
+- Trace native solar separately from the `solar_3h` display estimates.
+  [Scenario Q&A](docs/SCENARIOS.md) covers `utils/scenario_tree.py`,
+  group 0 and counts. Preserve the established Ffion assignment contract
+  in `utils/scenario_clustering.py`.
 - `scripts/push_clyfar_products.py` publishes from the dated archive.
   `scripts/run_llm_stage.sh` builds the CASE and runs bundled Ffion.
   Use `scripts/run_llm_outlook.sh` for a retained CASE. Check the separate
   Ffion tabs schedule against the same initialization.
-- Verify Slurm state, `.out`, `.err`, `run.json`, member timestamps, export
-  and LLM markers, receipts and served products on **each** host.
+
+## Scientific controls
+
+Read [experiments](docs/EXPERIMENTS.md) and [release methods](docs/RELEASES.md)
+before changing forecasts. Keep the December 1 benchmark for the v1 paper
+and five-winter evaluation. Test added complexity against it for v2.
+Run the 1.1.0 seasonal ppb pilot only on `exp/background/dev-pilot` in
+another worktree using archived inputs. Send its paired file only to
+www.basinwx.dev. Keep it out of cron, CASE, Ffion and operational prefixes.
 
 ## Keep work in the right place
 
