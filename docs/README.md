@@ -14,6 +14,8 @@ the three papers.
 
 ## Methods and interfaces
 
+- [Scenario Q&A](SCENARIOS.md) covers the forecast tree and alternatives.
+
 - [Release methods](RELEASES.md) cover operational changes, fallbacks and the paper control.
 - [Project overview](project_overview.md) covers architecture, ownership and provenance.
 - [External data](external_data_references.md) and [Herbie queries](herbie_api_cheatsheet.md) describe GEFS inputs.

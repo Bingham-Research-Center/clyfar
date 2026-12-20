@@ -7,9 +7,11 @@ that support forward within each member before calculating ppb and daily
 maxima. A category’s support is a possibility. A threshold share is the
 fraction of reporting members whose daily maximum p50 exceeds the threshold.
 
-**Clyfar 1.0.11** uses FIS `v0p9` and bundled Ffion 1.1.4.
-[Release methods](docs/RELEASES.md) cover the corrected days 11–15
-scenario profile, input adjustments, ozone memory and rollback.
+**Clyfar 1.2.0** (review candidate) uses FIS `v0p9` and bundled Ffion 1.1.4.
+[Release methods](docs/RELEASES.md) cover the solar estimates, observation-start
+trial, input adjustments and rollback. [Scenario Q&A](docs/SCENARIOS.md)
+explains the two trees, group 0 and dated counts. The scheduled memory
+setting and established scenario assignments remain the controls.
 
 [Daily maximum ozone forecast](https://www.basinwx.com/forecast_air_quality) ·
 [GEFS weather charts](https://www.basinwx.com/forecast_weather?view=forecasters#gefs-ensemble) ·
@@ -24,10 +26,10 @@ scenario profile, input adjustments, ozone memory and rollback.
 | Outlook | `scripts/run_llm_stage.sh` | Local CASE, validated Markdown and PDF |
 | Short text | `brc-data-ops/cron/submit_ffion_tabs.sh` | Separate Ffion job matching the same GEFS and Clyfar initialization |
 
-The website plots snow and solar from the weather JSON. After hour 240
-GEFS changes grids and the chart uses only six-hour means for solar,
-which can flatten the daytime peak. Compare six-hour windows on both sides
-of the change. Snow depth starts from station reports when available and
+The weather JSON retains native snow and solar. After hour 240 GEFS
+changes grids and supplies only six-hour means for solar. A compatible
+viewer can use the separate three-hour display series. Compare the original
+six-hour windows on both sides of the change when checking GEFS itself. Snow depth starts from station reports when available and
 uses changes on the same grid across the transition. See the
 [weather checks](HIBERNATION.md#check-the-weather-charts) for a suspected stale chart.
 

@@ -69,14 +69,18 @@ Match the run, member names, timestamps, units and 31 series. Open
 `/forecast_weather?view=forecasters#gefs-ensemble` and check the displayed
 run. Both the shaded band and the individual lines come from JSON.
 
-- **Solar.** The chart has 105 times. Hour zero is empty. Up to hour 240
+- **Solar.** The native chart has 105 times. Hour zero is empty. Up to hour 240
   a three-hour average alternates with the full six-hour average. After
   hour 240 only six-hour averages remain. Compare the peaks using only
   six-hour boundaries on both sides. The shorter daytime window can
   capture a higher peak. Inspect `solar_estimated_hours` on the member’s
   representative solar Parquet. Hours 243, 249, …, 381 are expected
   midpoints outside the chart. An estimated multiple of six means that
-  native window was unavailable.
+  native window was unavailable. In 1.2.0 a viewer may instead draw 129
+  three-hour points from `solar_3h`. Compare pairs of values in each
+  member to its native six-hour mean, allowing for integer rounding.
+  Check `fallback_window_ends_h` separately. A half-window shape is an
+  estimate and an absent full window has no measured total.
 - **Snow.** Check `snow_initialization` in `run.json`, then `sde_raw_mm`,
   adjusted `sde` and `coarse_snow_240_mm` on each representative snow
   table. The first chart point is blank even with a station anchor.

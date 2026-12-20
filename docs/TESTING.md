@@ -21,6 +21,21 @@ env PYTHONPATH=. pytest -q tests/test_scenario_clustering.py tests/test_push_gef
 env PYTHONPATH=. pytest -q
 ```
 
+The synthetic two-member CASE in
+`tests/test_forecast_publication.py::test_two_member_case_contract`
+regenerates all five file groups in a temporary directory. It checks
+the background-only tree, missing day and reporting counts. Extend the
+fixture alongside schema changes. Keep real CASE files external.
+
+For the new options include `tests/test_ozone_start.py`,
+`tests/test_daily_heatmap.py` and `tests/test_scenario_tree.py`.
+Compare modes 1, 2 and 3 from the same archived inputs in separate roots.
+For mode 3 use a retained snapshot created before initialization and verify
+the exact reports in `run.json`. Recompute ppb from the effective heights,
+then apply the recorded offset and nonnegative floor. Verify the first
+row remains empty and unsupported rows remain gaps. For a stale or future
+snapshot check exact mode 1 fallback.
+
 ## Paired smoke tests
 
 Use the two [README submissions](../README.md#test-on-chpc). Check terminal
