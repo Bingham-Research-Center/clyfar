@@ -88,6 +88,19 @@ keep it on scratch, not in the repo.
 - Do not archive broad GRIB/index cache trees unless bitwise input
   reproducibility becomes a documented science requirement.
 
+For a bounded research download set `CLYFAR_KEEP_GRIB=1` and point
+`CLYFAR_HERBIE_CACHE` at a dedicated scratch directory. Clyfar then asks
+Herbie to retain successfully read subsets, including pressure. It cannot
+guarantee retention of a remote stream or a damaged download. Corruption
+recovery and the replay cleanup policy still apply. Unset the flag to
+restore caller defaults. Never point this experiment at the cron cache.
+
+The scheduled entry point resolves `DATA_ROOT` first and derives
+`FIG_ROOT`, `EXPORT_DIR` and `JSON_TESTS_ROOT` from it unless overridden.
+The direct CLI takes `-d` and `-f`. Its internal exporter uses
+`<data root>/basinwx_export`. Set `CLYFAR_SKIP_INTERNAL_EXPORT=1` when
+using the standalone exporter with a separate output path.
+
 ## Legacy Checkout Cleanup SOP
 
 Do not treat everything under `data/` as one movable unit. Classify it first:

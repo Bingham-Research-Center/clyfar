@@ -24,6 +24,11 @@ _GRIB_MAGIC = b'GRIB'
 _MIN_GRIB_SIZE = 1000
 
 
+def remove_grib_after_read(requested):
+    """A research run can retain downloaded subsets in its own Herbie cache."""
+    return requested and os.getenv("CLYFAR_KEEP_GRIB") != "1"
+
+
 def _default_herbie_cache_dir() -> Path:
     configured = os.environ.get("CLYFAR_HERBIE_CACHE")
     if configured:
@@ -201,7 +206,7 @@ class GEFSData(DataFile):
             for attempt in range(attempts):
                 try:
                     # Trust Herbie's defaults - no custom backend_kwargs needed
-                    ds = herbie_inst.xarray(qstr, remove_grib=remove_grib)
+                    ds = herbie_inst.xarray(qstr, remove_grib=remove_grib_after_read(remove_grib))
                     break
                 except Exception as exc:
                     last_exc = exc
@@ -327,7 +332,7 @@ class GEFSData(DataFile):
             herbie_inst.product,
         )
         # Direct call - this is what works per handoff testing
-        ds = herbie_inst.xarray(cls._PRESSURE_QUERY, remove_grib=remove_grib)
+        ds = herbie_inst.xarray(cls._PRESSURE_QUERY, remove_grib=remove_grib_after_read(remove_grib))
 
         # Debug: log dataset structure for troubleshooting
         logger.debug(

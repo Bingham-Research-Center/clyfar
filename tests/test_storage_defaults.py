@@ -43,3 +43,11 @@ def test_llm_outlook_default_case_root_is_not_repo_local():
 
     assert "$CLYFAR_DIR/data/json_tests" not in text
     assert "$OUTPUT_BASE/json_tests" in text
+
+
+def test_subset_retention_is_opt_in_and_respects_explicit_keep(monkeypatch):
+    monkeypatch.delenv("CLYFAR_KEEP_GRIB", raising=False)
+    assert gefsdata.remove_grib_after_read(True)
+    assert not gefsdata.remove_grib_after_read(False)
+    monkeypatch.setenv("CLYFAR_KEEP_GRIB", "1")
+    assert not gefsdata.remove_grib_after_read(True)
