@@ -50,11 +50,48 @@ These are descriptions of individual members. They do not imply
 threshold crossings or atmospheric persistence. Inspect the dates and
 the strength of the signal.
 
-Two or more multi-member groups earn separate examples only if removing
-each member in turn preserves every remaining pair's assignment on
-the same dates. Otherwise start from one branch beyond group 0.
-Isolated members are visible individually on expansion. One isolated
-member provides little evidence of a separate scenario.
+## Can the same peak tell two different stories?
+
+Yes. Suppose one example supports moderate ozone on days 2 and 3,
+and another on days 13 and 14. Both may peak at 55 ppb. Comparing
+the actual dates can separate **moderate early only** from **moderate
+late only**. Compare their members before treating either example as
+representative of the timing across the whole branch.
+
+The example caption uses the higher category with the greatest support
+over all its dates. A tie favours the higher category. It lists every
+date that category clears the group 0 tolerance. Other categories may
+also have support. Early covers displayed dates 1–5, middle 6–10, late
+the remainder. With missing dates, the caption avoids claiming “only”.
+The match count uses just the dates shared by the tree. It checks the
+same category in the same windows, even if the precise dates differ.
+The tree still compares individual dates.
+
+## How many branches does the tree suggest?
+
+Try **two through five** branches after setting aside group 0. Each
+possible horizontal cut is halfway between successive join heights.
+The gap is the difference between those heights divided by the full
+height of the tree. A wide gap means a range of cuts yields the same
+membership. Tied joins cannot justify a separate cut.
+
+1. Require a gap of at least 10% of the tree height and an upper join
+   at or above 0.20 support or 5 ppb. These are trial settings.
+2. Require at least two branches with multiple runs. An isolated run
+   counts toward the number of branches and stays labelled as isolated.
+3. Remove each run in turn and rebuild on the same dates. At the
+   original cut height, every remaining pair must stay together or
+   apart as before. This checks the proposed partition. A future
+   forecast can still choose a different cut.
+4. Take the widest qualifying gap. Prefer fewer branches on a tie.
+   If none qualifies, start from one branch beyond group 0 when any
+   members remain. In that view isolated labels use the absolute
+   reference separation from step 1.
+
+Use **Automatic split** to inspect an alternative cut. The dashed line
+marks its height. The display reports the fraction of the tree height
+between joins and the number of successful deletions. A manual preview
+does not change the recommendation, forecast values or dated counts.
 
 ## How are dates and distances calculated?
 
@@ -70,13 +107,16 @@ the tree. On each common day take the largest absolute difference across
 corresponding moderate, elevated and extreme strengths. In the ppb view
 use absolute p50 difference instead. Distance is half the root mean square
 daily difference plus half the largest daily difference. This keeps brief
-peaks visible. Use average linkage, optimal leaf ordering and trial cuts
-of 0.20 support or 5 ppb. Deletion agreement is null without a candidate
-split. For the legacy summary a silhouette of −1 can mean undefined.
-Neither is evidence for a weak split by itself.
+peaks visible. Use average linkage and optimal leaf ordering. Deletion
+agreement is null for a two-member comparison since deleting either
+member leaves no pair. In the legacy summary a silhouette of −1 can mean
+undefined.
 
 Leaf ids index `members`. Merge i has id `len(members) + i`. Each merge
-names left and right children, height and example. The two trees share
+names left and right children, height and example. Each entry in `cuts`
+identifies the nodes present at that height, its relative gap, deletion
+agreement and eligibility. `selected_k` counts branches beyond group 0,
+including isolates, and is zero for an empty tree. The two trees share
 dates, group 0, unplaced members and dated counts. Validate the initialization,
 date axis, member identities, reporting counts and child references before
 display. Older products keep their member picker.

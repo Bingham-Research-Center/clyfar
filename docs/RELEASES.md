@@ -79,7 +79,11 @@ timing and false alarms against mode 1 before adoption.
 See [Scenario Q&A](SCENARIOS.md). The existing files and assignment stay
 in place. `reporting_members` supplies the daily denominator for the
 exceedance product. The optional tree lives inside the clustering file
-and is omitted from the bundled prompt summary.
+and is omitted from the bundled prompt summary. It compares cuts into
+two through five branches after removing strict background runs. Choose
+the widest qualifying gap, or keep one branch when none qualifies.
+The timing descriptions distinguish early, middle and late support for
+the same category.
 
 ## 1.0.11
 

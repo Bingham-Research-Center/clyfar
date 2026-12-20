@@ -7,6 +7,8 @@ from scipy.spatial.distance import squareform
 MIN_COVERAGE = .8
 CUT_PPB = 5.
 CUT_SUPPORT = .2
+MIN_GAP_FRACTION = .10
+MAX_BRANCHES = 5
 
 
 def _distances(curves):
@@ -18,19 +20,52 @@ def _distances(curves):
     return squareform(distance)
 
 
-def _agreement(curves, labels, threshold):
-    """Fraction of deletions preserving every remaining pair on fixed dates."""
-    same = labels[:, None] == labels[None, :]
-    passed = 0
-    for i in range(len(curves)):
-        keep = np.arange(len(curves)) != i
-        z = linkage(_distances(curves[keep]), method="average")
-        trial = fcluster(z, threshold, criterion="distance")
-        passed += np.array_equal(trial[:, None] == trial[None, :], same[np.ix_(keep, keep)])
-    return passed / len(curves)
+def _cuts(z, distance, floor):
+    """Compare horizontal cuts, excluding ties. Keep group 0 outside k."""
+    n = len(distance)
+    remaining = set(range(n))
+    cuts = []
+    for j, (left, right, upper, _) in enumerate(z):
+        lower = z[j - 1, 2] if j else 0.
+        k = len(remaining)
+        # Tied joins do not define separate cuts at the exported precision.
+        if k <= MAX_BRANCHES and round(float(upper), 5) > round(float(lower), 5):
+            cuts.append({
+                "k": k, "nodes": sorted(remaining),
+                "height": float((upper + lower) / 2),
+                "gap_fraction": float((upper - lower) / z[-1, 2]),
+                "deletion_agreement": None,
+                "eligible": False,
+            })
+        remaining.difference_update((int(left), int(right)))
+        remaining.add(n + j)
+    if n > 2 and cuts:
+        # Reuse each deletion tree across cuts, always at the same height.
+        trials = []
+        for i in range(n):
+            keep = np.arange(n) != i
+            sub = squareform(distance[np.ix_(keep, keep)])
+            trials.append((keep, linkage(sub, method="average")))
+        for candidate in cuts:
+            h = candidate["height"]
+            labels = fcluster(z, h, criterion="distance")
+            passed = 0
+            for keep, sub in trials:
+                orig = labels[keep]
+                trial = fcluster(sub, h, criterion="distance")
+                passed += np.array_equal(trial[:, None] == trial[None, :],
+                                         orig[:, None] == orig[None, :])
+            candidate["deletion_agreement"] = round(passed / n, 4)
+            upper = z[n - candidate["k"], 2]
+            candidate["eligible"] = bool(
+                passed == n and upper >= floor
+                and candidate["gap_fraction"] >= MIN_GAP_FRACTION
+                and sum(i >= n for i in candidate["nodes"]) >= 2
+            )
+    return cuts[::-1]
 
 
-def _pattern(dates, usable, higher):
+def _pattern(dates, usable, higher, strengths, threshold):
     longest = run = 0
     for i, active in enumerate(higher):
         if i and (dates[i].date() - dates[i - 1].date()).days != 1:
@@ -43,7 +78,15 @@ def _pattern(dates, usable, higher):
         label = "sustained"
     else:
         label = "brief" if longest else "quiet"
-    return {"label": label, "longest_days": longest,
+    categories = ["moderate", "elevated", "extreme"]
+    days = {c: np.flatnonzero(usable & (strengths[:, i] > threshold)).tolist()
+            for i, c in enumerate(categories)}
+    peak = None
+    if higher.any():
+        maxima = np.nan_to_num(strengths[higher], nan=0.).max(axis=0)
+        peak = categories[max(range(3), key=lambda i: (maxima[i], i))]
+    return {"peak_category": peak, "category_days": days,
+            "label": label, "longest_days": longest,
             "higher_days": np.flatnonzero(higher).tolist(),
             "gaps": np.flatnonzero(~usable).tolist()}
 
@@ -76,7 +119,10 @@ def scenario_tree(members, dates, possibilities, percentiles, valid_day_masks, s
     return {
         "method": "dated_trajectories_v1",
         "background": np.asarray(members)[background].tolist(),
-        "patterns": {m: _pattern(dates, supported[i], higher[i]) for i, m in enumerate(members)},
+        "patterns": {
+            m: _pattern(dates, supported[i], higher[i], values[i, :, 1:], higher_threshold)
+            for i, m in enumerate(members)
+        },
         "dates": dates.strftime("%Y-%m-%d").tolist(),
         "reporting": counts(usable),
         "missing": counts(~known),
@@ -95,7 +141,11 @@ def scenario_tree(members, dates, possibilities, percentiles, valid_day_masks, s
 
 def _hierarchy(names, curves, threshold):
     result = {
-        "cut": threshold,
+        "cut": None,
+        "min_separation": threshold,
+        "min_gap_fraction": MIN_GAP_FRACTION,
+        "cuts": [],
+        "selected_k": int(bool(names)),
         "merges": [],
         "stable_groups": [],
         "isolated": [],
@@ -121,14 +171,14 @@ def _hierarchy(names, curves, threshold):
             cut.difference_update((left, right))
             cut.add(len(leaves))
         leaves.append(rows)
-    if len(cut) == 1:
-        return result
+    result["cuts"] = _cuts(z, distance, threshold)
+    best = max((c for c in result["cuts"] if c["eligible"]),
+               key=lambda c: (c["gap_fraction"], -c["k"]), default=None)
+    if best:
+        cut = best["nodes"]
+        result.update(selected_k=best["k"], cut=best["height"],
+                      stable_groups=[i for i in cut if i >= n],
+                      deletion_agreement=best["deletion_agreement"])
+    # Without a recommended split, mark isolated leaves only on expansion.
     result["isolated"] = [names[i] for i in sorted(cut) if i < n]
-    groups = sorted(i for i in cut if i >= n)
-    if len(groups) >= 2:
-        labels = fcluster(z, threshold, criterion="distance")
-        stability = _agreement(curves, labels, threshold)
-        result["deletion_agreement"] = round(stability, 4)
-        if stability == 1:
-            result["stable_groups"] = groups
     return result

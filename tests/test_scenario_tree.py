@@ -109,3 +109,34 @@ def test_memory_traces_in_group_zero_do_not_count_as_higher_support():
     assert t["patterns"]["a"]["label"] == "quiet"
     assert t["patterns"]["b"]["higher_days"] == [1]
     assert t["higher_category"] == [0, 1, 0]
+
+
+@pytest.mark.parametrize("k", range(2, 6))
+def test_distinct_peak_dates_produce_two_to_five_stable_branches(k):
+    rows = []
+    for i in range(k):
+        row = [35.] * 15
+        row[3 * i] = 60.
+        rows.extend([row] * 3)
+    t = tree(rows)
+    for method in ("support", "p50"):
+        h = t[method]
+        assert h["selected_k"] == k
+        assert len(h["stable_groups"]) == k
+        assert h["deletion_agreement"] == 1
+        # Equal heights cannot justify intermediate cuts.
+        assert [c["k"] for c in h["cuts"]] == [k]
+    assert t["patterns"]["0"]["category_days"]["moderate"] == [0]
+    assert t["patterns"][str(3*k-1)]["category_days"]["moderate"] == [3*(k-1)]
+    assert t["patterns"]["0"]["peak_category"] == "moderate"
+
+
+def test_small_or_singleton_splits_are_inspectable_without_recommendation():
+    rows = [[35.] * 6] * 3 + [[36.] * 6] * 3
+    h = tree(rows)["p50"]
+    assert h["selected_k"] == 1
+    assert h["cuts"][0]["k"] == 2 and not h["cuts"][0]["eligible"]
+    h = tree([[35.] * 6, [60.] * 6])["support"]
+    assert h["selected_k"] == 1
+    assert h["cuts"][0]["deletion_agreement"] is None
+    assert h["cuts"][0]["nodes"] == [0, 1]
