@@ -900,6 +900,10 @@ def main(dt, clyfar_fig_root, clyfar_data_root,
     memory_info = memory_metadata(use_memory, bounded=bounded)
     if anchor is not None:
         memory_info["observed_start"] = anchor
+        memory_info["fallback_to_mode_1"] = start_ppb is None
+        if start_ppb is None:
+            logger.warning("Ozone start %s (%s), using mode 1 for all members",
+                           anchor["status"], anchor.get("file", "no snapshot"))
 
     variables = ['wind', 'solar', 'snow', 'mslp', 'temp']
     gefs_data_root = os.getenv(

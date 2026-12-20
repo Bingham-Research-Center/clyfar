@@ -1,5 +1,6 @@
 """Read a pre-initialization ozone_week snapshot without a live station query."""
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -21,10 +22,18 @@ def ozone_start(path, init_dt):
     result = {"status": "unavailable", "ppb": None}
     if not path:
         return result
-    result["file"] = Path(path).name
     init = pd.to_datetime(init_dt, utc=True)
+    if path == "auto":
+        # brc-data-ops writes ozone_week at :42 UTC. Use only the previous
+        # hour's edition, never a newer file from the same seven-day series.
+        issued_slot = init.floor("h") - pd.Timedelta(minutes=18)
+        name = issued_slot.strftime("ozone_week_%Y%m%d_%H%MZ.json")
+        path = Path.home() / ".cache" / "brc-tools" / "basinwx" / name
+    result["file"] = Path(path).name
     try:
-        doc = json.loads(Path(path).read_text(encoding="utf-8"))
+        data = Path(path).read_bytes()
+        result["sha256"] = hashlib.sha256(data).hexdigest()
+        doc = json.loads(data)
         if (doc["product"] != "ozone_week" or doc["units"]["ozone"] != "ppb"
                 or doc["source"] != "Synoptic time series"):
             return dict(result, status="invalid_source")
@@ -53,6 +62,8 @@ def ozone_start(path, init_dt):
                 return dict(result, status="applied", time=hours[i].isoformat(), age_hours=age,
                             reports=reports, ppb=float(np.median(list(reports.values()))),
                             screening="units_time_range_only")
-    except (OSError, ValueError, TypeError, KeyError, OverflowError):
+    except FileNotFoundError:
+        return dict(result, status="missing_snapshot")
+    except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError):
         return dict(result, status="invalid_snapshot")
     return dict(result, status="insufficient_recent_stations")

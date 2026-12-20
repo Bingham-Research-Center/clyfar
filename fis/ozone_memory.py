@@ -7,7 +7,7 @@ CATEGORIES = ("background", "moderate", "elevated", "extreme")
 BRIGHT_W_M2 = 500.0
 BRIGHT_HALF_LIFE_H = 3.0
 DARK_HALF_LIFE_H = 24.0
-# Trial value, not fitted to observations. Applied to the area median.
+# Operational limit on area median growth. Provisional, pending verification.
 BRIGHT_RISE_PPB_H = 2.5
 
 
