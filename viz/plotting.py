@@ -281,7 +281,7 @@ def visualize_station_locations(meta_df, towns, extent, only_stids=None, stid_na
 
 def plot_meteogram(df_dict, vrbl_col, title=None, fig=None, ax=None,
                         fill_union=False, plot_ensemble_mean=False,
-                        do_legend=False):
+                        do_legend=False, plot_percentiles=False):
     """Plot meteogram for ensemble forecasts with inch markers.
 
     Args:
@@ -374,13 +374,10 @@ def plot_meteogram(df_dict, vrbl_col, title=None, fig=None, ax=None,
     # Configure axes labels and title
     ax.set_xlabel("Time")
 
-    if plot_ensemble_mean:
-        # TODO - clustering and k number of clusters as variable
-        ax = add_average(ax, df_dict, vrbl_col, average="mean",
-                            # multiplier=vrbl_factors.get(vrbl_col, 1)
-                                )
-
-    # TODO plot 10th and 90th percentiles
+    if plot_percentiles:
+        add_member_percentiles(ax, df_dict, vrbl_col)
+    elif plot_ensemble_mean:
+        ax = add_average(ax, df_dict, vrbl_col, average="mean")
 
     # Add a vertical faint gray line on each Monday and Friday on the plot.
     # Colour-fill with a lighter grey between the lines denoting the working week
@@ -428,6 +425,14 @@ def smoothing_spiky_solar(df, vrbl_col='sdswrf', window=3, *args, **kwargs):
     # Then interpolate from this curve the values that match the original timestamps
     smoothed = df_repr.rolling(window=window, center=True)#.mean()
     return smoothed.values
+
+def add_member_percentiles(ax, frames, variable):
+    """Align on valid times, using all reporting members at each time."""
+    members = pd.concat([df[variable] for df in frames.values()], axis=1).sort_index()
+    low, middle, high = members.quantile([.1, .5, .9], axis=1).to_numpy()
+    ax.fill_between(members.index, low, high, color="steelblue", alpha=.15, label="p10–p90")
+    ax.plot(members.index, middle, color="black", lw=2, label="median")
+
 
 def add_average(ax, df_dict, vrbl_col, average="median", multiplier=1):
     """Add the average of all ensemble members' time series to the plot.

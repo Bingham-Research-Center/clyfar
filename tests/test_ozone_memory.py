@@ -116,3 +116,44 @@ def test_no_carry_of_elevated_support_as_light_and_wind_change(model):
 def test_zero_support_resets_memory_without_filling_gap(model):
     raw = member(model, [BACKGROUND, [0.]*4, MODERATE])
     pd.testing.assert_frame_equal(apply_ozone_memory(raw, model, PC), raw)
+
+
+@pytest.mark.parametrize("light,hours,limit", [(0, 3, 0), (50, 3, 0), (150, 3, 2),
+                                              (500, 3, 7), (500, 6, 15)])
+def test_growth_ceiling_preserves_consistent_curves(model, light, hours, limit):
+    raw = member(model, [[.01, 0, 0, 0], [0, 0, 0, 1], BACKGROUND],
+                 solar=light, freq=f"{hours}h")
+    raw.index = pd.date_range(end="2026-12-24 18:00", periods=3, freq=f"{hours}h")
+    out = apply_ozone_memory(raw, model, PC, bounded=True)
+    assert out.ozone_50pc.iloc[1] == 35 + limit
+    assert out.ozone_50pc.iloc[-1] == 35
+    for _, row in out.iterrows():
+        assert row[OZONE].tolist() == percentiles(model, row[list(CATEGORIES)])
+    pd.testing.assert_series_equal(raw.solar, out.solar)
+
+
+def test_growth_uses_second_half_light_and_keeps_unsupported_gaps(model):
+    raw = member(model, [BACKGROUND, MODERATE, [0]*4, MODERATE, MODERATE],
+                 solar=[500, 250, 0, 0, 500])
+    bounded = apply_ozone_memory(raw, model, PC, bounded=True)
+    assert bounded.ozone_50pc.iloc[1] == 35
+    assert bounded.iloc[2][OZONE].isna().all()
+    assert bounded.ozone_50pc.iloc[3] == 35
+    assert 35 < bounded.ozone_50pc.iloc[4] <= 42
+    assert apply_ozone_memory(raw, model, PC).ozone_50pc.iloc[3] == 55
+    other = raw.iloc[[3]]
+    pd.testing.assert_frame_equal(apply_ozone_memory(other, model, PC, bounded=True), other)
+
+
+def test_low_start_fades_with_light_and_high_start_allows_clearance(model):
+    raw = member(model, [[np.nan]*4, BACKGROUND, [0.]*4, MODERATE, BACKGROUND],
+                 solar=[np.nan, 0., 0., 250., 0.])
+    trial = apply_ozone_memory(raw, model, PC, bounded=True, start_ppb=22.)
+    assert trial.ozone_50pc.iloc[[0, 2]].isna().all()
+    assert trial.ozone_50pc.iloc[1] == 22.
+    assert trial.ozone_offset_ppb.iloc[1] == -13.
+    assert trial.ozone_50pc.iloc[3] == 29.5
+    assert trial.ozone_50pc.iloc[4] == 29.5
+    high = apply_ozone_memory(raw, model, PC, bounded=True, start_ppb=66.)
+    assert high.ozone_50pc.iloc[1] == 35.
+    assert high.ozone_offset_ppb.iloc[1] == 0.
