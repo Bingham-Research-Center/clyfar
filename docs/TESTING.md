@@ -18,6 +18,7 @@ env PYTHONPATH=. pytest -q tests/test_solar_time_logic.py tests/test_snow_initia
   tests/test_fetch_deadline.py tests/test_forecast_completeness.py
 env PYTHONPATH=. pytest -q tests/test_scenario_clustering.py tests/test_push_gefs_weather.py \
   tests/test_forecast_publication.py tests/test_unsent_figures.py
+env PYTHONPATH=. pytest -q tests/test_scheduled_delivery.py tests/test_outlook_delivery.py
 env PYTHONPATH=. pytest -q
 ```
 
@@ -67,7 +68,7 @@ python scripts/push_clyfar_products.py --init "$INIT" --no-upload --require-ense
   --data-root "$DATA_ROOT" --fig-root "$FIG_ROOT" --export-dir "$EXPORT_DIR" \
   --json-tests-root "$JSON_TESTS_ROOT"
 python scripts/sync_case_from_local.py --init "$INIT" --history 1 \
-  --source "$EXPORT_DIR" --target-root "$JSON_TESTS_ROOT"
+  --source "$EXPORT_DIR" --target-root "$JSON_TESTS_ROOT" --require-ensemble --overwrite
 ```
 
 Match the raw tables to the control. Recompute native ppb from effective

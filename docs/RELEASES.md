@@ -3,6 +3,34 @@
 The [1.1.0 seasonal background comparison](EXPERIMENTS.md) runs separately
 on archived members and has no effect on these releases.
 
+## 1.2.1
+
+The operational clock, FIS v0p9, member reductions, station criteria,
+bundled Ffion 1.1.4 and December 1 benchmark are unchanged.
+
+* Determine the cycle from the original Slurm submission. If the
+  controller returns an error or an unusable time, try accounting for the
+  same job. Stop if both fail. Pass the original initialization and the
+  incremented retry count through each of the five possible resubmissions.
+  A one-shot `--no-retry` submission requires complete inputs.
+* On the last automatic retry, restore dropped native timestamps before
+  snow initialization, inference and export. Preserve missing values,
+  including pressure gaps, available weather and the extra solar windows.
+  A missing snow analysis cannot shift f000 to the first available lead.
+  An unusable whole series still stops the forecast.
+* Require a successful export and a complete, correctly dated current
+  CASE before the scheduled outlook. Render from the validated attempt
+  before replacing an existing Markdown and PDF pair. Propagate render
+  and primary upload failures. Keep mirror delivery best effort and
+  verify receipts independently. See [job exits](../HIBERNATION.md#logs-and-recovery).
+* Winter replay accepts the old wrapper skip when generator markers are
+  absent. With current markers it requires explicit upload skips for
+  both the PDF and Markdown for that initialization.
+
+To roll back, check the queue and outstanding retries and restore the
+annotated `v1.2.0` tree. Confirm the producer version before the next
+submission. Do not rerun an already published cycle solely to roll back.
+
 ## 1.2.0
 
 Scheduled forecasts use memory mode 3 with automatic mode 1 fallback,
