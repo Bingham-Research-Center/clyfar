@@ -1,5 +1,5 @@
 # Clyfar Freeze and Hibernation Runbook
-Updated 2026-12-20
+Updated 2026-12-22
 
 This repository is the maintenance-frozen Clyfar implementation. It preserves
 the accepted forecast, replay, export, and Ffion paths without serving as a home
@@ -126,6 +126,26 @@ For older jobs see [log rotation](https://github.com/Bingham-Research-Center/brc
 Check `~/logs/ffion/submissions.log`, `~/logs/ffion/slurm-<jobid>.log`
 and `~/logs/basinwx/push_receipts.jsonl`. Match both `describes.gefs`
 and `describes.clyfar` in `/api/llm-forecasts/latest` to the charts.
+
+For 1.2.1, interpret the final job in the same-init chain as follows.
+
+| Slurm exit | What to check |
+| --- | --- |
+| 0 | Look for another retry ID first. Otherwise verify forecast and outlook markers, receipts and both sites. |
+| 1 with `ALERT_INIT_ANCHOR_FAILED` | Neither the controller nor accounting supplied a valid submit time. Recover the intended cycle from the UTC slot. Preserve snow and memory settings on an explicit retry. |
+| 20 | Export failed. The wrapper skipped the outlook. Inspect the dated tables, export errors and per-host receipts. Recover the forecast first. |
+| 21 | The forecast export succeeded. Inspect CASE, validator, PDF and individual upload markers. Reuse a validated pair for a transport failure. |
+| 75–79 | GEFS remained unavailable or processing failed after bounded retries. Check missing leads and any external retry supervisor. |
+
+The cron caller supplies two 1,500-second outlook attempts. These run
+after forecast delivery. Avoid repeating GEFS on a narrative failure.
+For a failed CASE sync, verify all 96 files with the same initialization
+and member identities. Run `scripts/sync_case_from_local.py` with
+`--require-ensemble --overwrite` in an isolated CASE root before a
+reviewed recovery. A missing historical cycle is optional.
+When checking a slot near log rotation, include `clyfar_submit.log-*`.
+The experimental background comparison is dev-only. An absent comparison
+on production does not require a forecast retry.
 
 For a forecast-only retry, inspect the archived producer and files first.
 In a compute allocation use the same revision and initialization. Rehearse

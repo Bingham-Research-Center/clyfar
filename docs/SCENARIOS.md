@@ -109,8 +109,13 @@ use absolute p50 difference instead. Distance is half the root mean square
 daily difference plus half the largest daily difference. This keeps brief
 peaks visible. Use average linkage and optimal leaf ordering. Deletion
 agreement is null for a two-member comparison since deleting either
-member leaves no pair. In the legacy summary a silhouette of −1 can mean
-undefined.
+member leaves no pair.
+
+The Ffion clustering summary reports measured silhouettes by candidate
+cluster count in `method.stage_2.silhouette_scores`. From 1.2.1, look in
+`silhouette_unavailable` for candidates with a singleton or an undefined
+score. An unscored cut gives no evidence about separation. In older files
+−1 can be the selection fallback. The assignment and tie rules are unchanged.
 
 Leaf ids index `members`. Merge i has id `len(members) + i`. Each merge
 names left and right children, height and example. Each entry in `cuts`

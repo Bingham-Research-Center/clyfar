@@ -1,6 +1,6 @@
 # Clyfar
 
-**Clyfar 1.2.0** forecasts winter ozone in Utah’s Uinta Basin using
+**Clyfar 1.2.1** forecasts winter ozone in Utah’s Uinta Basin using
 31 GEFS members. Each member supplies representative snow depth, wind,
 pressure and sunlight to FIS `v0p9`. Daily maxima are computed in local
 time. A category value expresses fuzzy support. A threshold share counts
@@ -9,6 +9,15 @@ reporting members whose daily maximum p50 exceeds the threshold.
 [Daily maximum ozone forecast](https://www.basinwx.com/forecast_air_quality) ·
 [GEFS weather charts](https://www.basinwx.com/forecast_weather?view=forecasters#gefs-ensemble) ·
 [Operator runbook](HIBERNATION.md)
+
+## What changed in 1.2.1?
+
+The scheduled job recovers the original submission time from Slurm
+accounting if needed. On the last retry, missing GEFS hours remain on
+the time axis with gaps. An export failure stops the outlook. Slurm
+exit 20 means export failed and 21 means the forecast was exported but
+the outlook failed. Check the [recovery steps](HIBERNATION.md#logs-and-recovery)
+before retrying either stage. The forecast rules and timing are unchanged.
 
 ## What changed in 1.2.0?
 

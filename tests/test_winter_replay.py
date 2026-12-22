@@ -384,3 +384,21 @@ def test_validate_artifacts_requires_immediate_previous_outlook_reference(tmp_pa
     )
     assert result["status"] == "FAILED"
     assert any(prev_norm in error for error in result["errors"])
+
+
+def test_replay_requires_both_current_upload_skips_and_rejects_conflicts(tmp_path):
+    init = "2026122206"
+    out, err = tmp_path / "out", tmp_path / "err"
+    out.write_text(f"STATUS_FORECAST_EXPORT=SUCCESS init={init}\nSTATUS_LLM_STAGE=SUCCESS init={init}\n")
+    pdf = "STATUS_LLM_UPLOAD_PDF=SKIPPED init=20261222_0600Z reason=LLM_SKIP_UPLOAD"
+    md = pdf.replace("PDF", "MARKDOWN")
+    legacy = f"STATUS_SUBMIT_LLM_PDF_PUSH=SKIPPED init={init} reason=upload_disabled"
+    for markers in ([pdf, md], [legacy]):
+        err.write_text("\n".join(markers))
+        assert replay.validate_logs(init, out, err) == []
+    for markers in ([], [md], [pdf], [pdf, md.replace("0600Z", "0000Z")],
+                    [pdf, md.replace("LLM_SKIP_UPLOAD", "missing_api_key")],
+                    [legacy, pdf, md.replace("SKIPPED", "SUCCESS")],
+                    [pdf, md, md.replace("SKIPPED", "FAILED")]):
+        err.write_text("\n".join(markers))
+        assert replay.validate_logs(init, out, err)

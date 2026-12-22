@@ -43,7 +43,7 @@
 # BASINWX_API_URL was retired on 2026-08-13 -- do not reinstate it.
 #
 # Created by: John Lawson & Claude
-# Last updated: 2026-12-20
+# Last updated: 2026-12-22
 #####################################################################
 
 set -euo pipefail  # Exit on error, undefined variables, pipe failures
@@ -149,49 +149,30 @@ else
     # Auto-detect most recent GEFS run.
     # Important: use Slurm submit time as anchor so queue delays don't skip cycles.
     # GEFS runs at 00Z, 06Z, 12Z, 18Z. The 4.5 h cutoff precedes rounding.
-    SUBMIT_TIME_RAW=""
-    SUBMIT_TIME_EPOCH=""
-    if [ -n "${SLURM_JOB_ID:-}" ] && command -v scontrol >/dev/null 2>&1; then
-        SUBMIT_TIME_RAW=$(scontrol show job "$SLURM_JOB_ID" -o 2>/dev/null | sed -n 's/.*SubmitTime=\([^ ]*\).*/\1/p' | head -n1)
-        # Slurm SubmitTime is typically in scheduler local time with no timezone suffix.
-        # Convert to epoch using local-time interpretation, then anchor in UTC math.
-        if [ -n "$SUBMIT_TIME_RAW" ] && [ "$SUBMIT_TIME_RAW" != "Unknown" ]; then
-            SUBMIT_TIME_EPOCH=$(date -d "$SUBMIT_TIME_RAW" +%s 2>/dev/null || true)
+    # If the controller is unavailable, accounting still records submission.
+    # A delayed job must never change cycles by falling back to its start time.
+    SUBMIT_TIME_RAW=$(scontrol show job "$SLURM_JOB_ID" -o 2>/dev/null |
+        sed -n 's/.*SubmitTime=\([^ ]*\).*/\1/p' | head -n1 || true)
+    submit_epoch() {
+        [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}$ ]] &&
+            date -d "$1" +%s 2>/dev/null
+    }
+    if ! SUBMIT_TIME_EPOCH=$(submit_epoch "$SUBMIT_TIME_RAW"); then
+        SUBMIT_TIME_RAW=$(sacct -nXP -j "$SLURM_JOB_ID" -o JobIDRaw,Submit 2>/dev/null |
+            awk -F'|' -v id="$SLURM_JOB_ID" '$1 == id {print $2; exit}' || true)
+        if ! SUBMIT_TIME_EPOCH=$(submit_epoch "$SUBMIT_TIME_RAW"); then
+            echo "ALERT_INIT_ANCHOR_FAILED job=$SLURM_JOB_ID reason=missing_submit_time" >&2
+            exit 1
         fi
+        echo "Recovered Slurm submit time from accounting"
     fi
-
-    INIT_TIME=$(SUBMIT_TIME_EPOCH="$SUBMIT_TIME_EPOCH" python3 - <<'PY'
-from datetime import datetime, timedelta
-import os
-
-submit_epoch = os.environ.get("SUBMIT_TIME_EPOCH", "").strip()
-anchor = None
-if submit_epoch:
-    try:
-        anchor = datetime.utcfromtimestamp(int(submit_epoch))
-    except ValueError:
-        anchor = None
-
-if anchor is None:
-    anchor = datetime.utcnow()
-
-target = anchor - timedelta(hours=4, minutes=30)
-gefs_hour = (target.hour // 6) * 6
-init_dt = target.replace(hour=gefs_hour, minute=0, second=0, microsecond=0)
-print(init_dt.strftime('%Y%m%d%H'))
-PY
-)
-
+    # 16,200 seconds of lag, rounded down to a 21,600 second UTC cycle.
+    INIT_EPOCH=$(( (SUBMIT_TIME_EPOCH - 16200) / 21600 * 21600 ))
+    INIT_TIME=$(date -u -d "@$INIT_EPOCH" +%Y%m%d%H)
     GEFS_HOUR=${INIT_TIME:8:2}
     echo "Auto-detected init time: $INIT_TIME (GEFS ${GEFS_HOUR}Z run)"
-    if [ -n "$SUBMIT_TIME_RAW" ] && [ "$SUBMIT_TIME_RAW" != "Unknown" ]; then
-        echo "Init anchor (Slurm submit local): $SUBMIT_TIME_RAW"
-    fi
-    if [ -n "$SUBMIT_TIME_EPOCH" ]; then
-        echo "Init anchor UTC (converted): $(date -u -d "@$SUBMIT_TIME_EPOCH" '+%Y-%m-%d %H:%M:%S')"
-    else
-        echo "Init anchor UTC (fallback current): $(date -u '+%Y-%m-%d %H:%M:%S')"
-    fi
+    echo "Init anchor (Slurm submit local): $SUBMIT_TIME_RAW"
+    echo "Init anchor UTC (converted): $(date -u -d "@$SUBMIT_TIME_EPOCH" '+%Y-%m-%d %H:%M:%S')"
     echo "Current UTC: $(date -u '+%Y-%m-%d %H:%M:%S')"
 fi
 
@@ -202,7 +183,7 @@ if ! [[ "$INIT_TIME" =~ ^[0-9]{10}$ ]]; then
 fi
 
 # Retry configuration
-# RETRY_COUNT is passed via --export when resubmitting
+# Pin RETRY_COUNT in the sbatch environment on every resubmission.
 RETRY_COUNT=${RETRY_COUNT:-0}
 if [ "$NO_RETRY" = true ]; then
     MAX_RETRIES=0
@@ -235,7 +216,7 @@ set +e
 
 # On final retry, allow incomplete data (fill with NaNs)
 INCOMPLETE_FLAG=""
-if [ $RETRY_COUNT -ge $MAX_RETRIES ]; then
+if [ "$NO_RETRY" = false ] && [ "$RETRY_COUNT" -ge "$MAX_RETRIES" ]; then
     if [ "$CLYFAR_ALLOW_INCOMPLETE_ON_FINAL_RETRY" = "1" ]; then
         echo "Final retry attempt - will proceed with incomplete data if needed"
         INCOMPLETE_FLAG="--allow-incomplete"
@@ -270,9 +251,9 @@ if [ $CLYFAR_EXIT_CODE -ge $EXIT_CODE_RETRY_MIN ] && [ $CLYFAR_EXIT_CODE -le $EX
         echo "================================================================"
 
         # Submit new job with delay
-        RETRY_JOB_ID=$(sbatch --parsable \
+        RETRY_JOB_ID=$(RETRY_COUNT="$NEW_RETRY_COUNT" sbatch --parsable \
                --begin=now+${RETRY_DELAY_MINUTES}minutes \
-               --export=ALL,RETRY_COUNT=$NEW_RETRY_COUNT \
+               --export=ALL \
                "$CLYFAR_DIR/scripts/submit_clyfar.sh" "$INIT_TIME")
 
         echo "Retry job $RETRY_JOB_ID submitted for $(date -u -d "+${RETRY_DELAY_MINUTES} minutes" '+%Y-%m-%d %H:%M:%S UTC')"
@@ -281,7 +262,7 @@ if [ $CLYFAR_EXIT_CODE -ge $EXIT_CODE_RETRY_MIN ] && [ $CLYFAR_EXIT_CODE -le $EX
     else
         echo "================================================================"
         echo "ERROR: Max retries ($MAX_RETRIES) exceeded."
-        echo "GEFS data still not available after $((MAX_RETRIES * RETRY_DELAY_MINUTES)) minutes."
+        echo "GEFS unavailable for $INIT_TIME on attempt $((RETRY_COUNT + 1))."
         echo "Manual intervention may be required."
         echo "Exiting with retryable code $CLYFAR_EXIT_CODE for external retry supervisors."
         echo "================================================================"
@@ -337,7 +318,10 @@ if [ $EXPORT_EXIT -ne 0 ]; then
     echo "STATUS_FORECAST_EXPORT=FAILED init=$INIT_TIME exit=$EXPORT_EXIT"
     echo "  Retry without re-running the model:"
     echo "    scripts/push_clyfar_products.py --init $INIT_TIME ${PUSH_ARGS[*]}"
-    # Deliberately not fatal: the forecast data is saved locally regardless.
+    # No outlook may describe a failed or stale export. Neither delivery
+    # failure belongs to the 75-79 range that triggers GEFS acquisition.
+    echo "STATUS_LLM_STAGE=SKIPPED init=$INIT_TIME reason=forecast_export_failed"
+    exit 20
 else
     echo "STATUS_FORECAST_EXPORT=SUCCESS init=$INIT_TIME"
 fi
@@ -356,7 +340,8 @@ if [ $LLM_EXIT -ne 0 ]; then
     echo "WARNING: LLM stage exited $LLM_EXIT"
     echo "  Retry without re-running the model:"
     echo "    scripts/run_llm_stage.sh $INIT_TIME"
-    # Deliberately not fatal: the forecast data is already exported.
+    # Keep the published forecast, but make the failed outlook visible to Slurm.
+    exit 21
 fi
 
 # Report completion
