@@ -102,13 +102,12 @@ PY
 
 check_export_for_init() {
     local norm_init="$1"
-    local count
-    count=$(ls "$EXPORT_DIR"/*"$norm_init"*.json 2>/dev/null | wc -l || echo 0)
-    if [[ "$count" -eq 0 ]]; then
+    local files=("$EXPORT_DIR"/forecast_*_"$norm_init".json)
+    if [[ ! -f "${files[0]}" ]]; then
         echo -e "${RED}ERROR:${NC} No export files found for $norm_init in $EXPORT_DIR"
         return 1
     fi
-    echo -e "${GREEN}Found $count export files${NC} for $norm_init"
+    echo -e "${GREEN}Found ${#files[@]} export files${NC} for $norm_init"
     return 0
 }
 
@@ -175,12 +174,17 @@ process_init() {
     check_export_for_init "$norm_init" || return 1
 
     echo "Syncing CASE data (history=$history)..."
+    # process_init runs in an if condition, where Bash suppresses errexit.
+    local -a sync_flags=(--overwrite)
+    if [[ "$upload_enabled" == "true" ]]; then
+        sync_flags+=(--require-ensemble)
+    fi
     python3 scripts/sync_case_from_local.py \
         --init "$init_time" \
         --source "$EXPORT_DIR" \
         --target-root "$DATA_ROOT" \
         --history "$history" \
-        --overwrite
+        "${sync_flags[@]}" || return 1
 
     echo "CASE layout:"
     verify_case_layout "$case_dir"
@@ -226,7 +230,7 @@ process_init() {
     fi
 
     echo "Running LLM-GENERATE.sh (LLM_MAX_RETRIES=$LLM_MAX_RETRIES, upload=$upload_enabled)..."
-    "$CLYFAR_DIR/LLM-GENERATE.sh" "$init_time"
+    "$CLYFAR_DIR/LLM-GENERATE.sh" "$init_time" || return 1
 
     if [[ ! -s "$outlook_file" ]]; then
         echo -e "${RED}ERROR:${NC} Outlook missing or empty after generation: $outlook_file"

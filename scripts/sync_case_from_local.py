@@ -17,9 +17,10 @@ Usage (from repo root):
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
-import sys
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Dict, List
 
@@ -65,6 +66,33 @@ def gather_matches(source: Path, init_str: str) -> Dict[str, List[Path]]:
         elif name.startswith("forecast_clustering_summary_"):
             groups["clustering"].append(path)
     return groups
+
+
+def require_current_ensemble(groups, stamp):
+    """Reject a partial or misdated source before touching the current CASE."""
+    iso = datetime.strptime(stamp, "%Y%m%d_%H%MZ").strftime("%Y-%m-%dT%H:%M:00Z")
+    members = {f"clyfar{i:03d}" for i in range(31)}
+    expected = {}
+    for product in ("possibility_heatmap", "percentile_scenarios", "gefs_weather"):
+        for member in members:
+            expected[f"forecast_{product}_{member}_{stamp}.json"] = member
+    clustering = f"forecast_clustering_summary_{stamp}.json"
+    expected[clustering] = None
+    expected[f"forecast_exceedance_probabilities_{stamp}.json"] = None
+    expected[f"forecast_gefs_weather_percentiles_{stamp}.json"] = None
+    found = {path.name: path for files in groups.values() for path in files}
+    if found.keys() != expected.keys():
+        raise ValueError(f"Incomplete CASE {stamp}, missing {sorted(expected.keys() - found.keys())}, "
+                         f"unexpected {sorted(found.keys() - expected.keys())}")
+    for name, path in found.items():
+        doc = json.loads(path.read_bytes())
+        if name == clustering:
+            valid = doc["init"] == stamp and set(doc["member_assignment"]) == members
+        else:
+            metadata = doc["metadata"]
+            valid = metadata["init_datetime"] == iso and metadata.get("member") == expected[name]
+        if not valid:
+            raise ValueError(f"CASE initialization or member mismatch in {name}")
 
 
 def copy_group(
@@ -123,6 +151,10 @@ def main() -> None:
         action="store_true",
         help="Overwrite existing CASE files with source versions.",
     )
+    parser.add_argument(
+        "--require-ensemble", action="store_true",
+        help="Require the current initialization's 96 matching exports before sync.",
+    )
     args = parser.parse_args()
 
     source_dir = Path(args.source).expanduser().resolve()
@@ -134,8 +166,6 @@ def main() -> None:
     data_root.mkdir(parents=True, exist_ok=True)
 
     norm_init = parse_init(args.init)
-
-    from datetime import datetime, timedelta
 
     init_dt = datetime.strptime(norm_init, "%Y%m%d_%H%MZ")
     history_inits = []
@@ -149,13 +179,14 @@ def main() -> None:
 
     for init_str in history_inits:
         case_root = case_root_for_init(data_root, init_str)
-        case_root.mkdir(parents=True, exist_ok=True)
-
         groups = gather_matches(source_dir, init_str)
+        if args.require_ensemble and init_str == norm_init:
+            require_current_ensemble(groups, init_str)
         if not any(groups.values()):
             print(f"  Warning: no local files matched {init_str}; skipping CASE {case_root.name}")
             continue
 
+        case_root.mkdir(parents=True, exist_ok=True)
         print(f"  Populating {case_root.name} ...")
         for group_name, files in groups.items():
             if not files:

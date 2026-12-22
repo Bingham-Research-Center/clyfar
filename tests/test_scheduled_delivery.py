@@ -32,7 +32,7 @@ echo 12345
 echo "$*" >> "$HOME/events"
 case "$1" in
     run_gefs_clyfar.py) exit "$MODEL_EXIT" ;;
-    scripts/push_clyfar_products.py) exit "$EXPORT_EXIT" ;;
+    scripts/push_clyfar_products.py) exit "$FAKE_EXPORT_EXIT" ;;
     *) exit 99 ;;
 esac
 """)
@@ -47,7 +47,7 @@ exit "$STAGE_EXIT"
                    SLURM_CPUS_PER_TASK="2", SLURM_MEM_PER_NODE="1024",
                    CLYFAR_ENABLE_UPLOAD="0", CONTROL="2026-12-22T09:15:02",
                    CONTROL_EXIT="0", ACCOUNTING="Unknown", MODEL_EXIT="0",
-                   EXPORT_EXIT="0", STAGE_EXIT="0")
+                   FAKE_EXPORT_EXIT="0", STAGE_EXIT="0")
         result = subprocess.run(["bash", REPO / "scripts/submit_clyfar.sh", *args],
                                 env={**env, **options}, text=True, capture_output=True, timeout=15)
         events = home / "events"
@@ -68,7 +68,7 @@ def test_submit_time_anchors_same_cycle_retries(submit, submit_time, expected):
     assert f"run_gefs_clyfar.py -i {expected} " in events
     assert "retry 1 3 auto 1 --parsable --begin=now+30minutes --export=ALL " in events
     assert events.endswith(f"/scripts/submit_clyfar.sh {expected}\n")
-    assert "push_clyfar" not in events and "outlook" not in events
+    assert "push_clyfar" not in events and "\noutlook " not in events
 
 
 def test_delayed_job_recovers_submit_time_from_accounting(submit):
@@ -102,4 +102,19 @@ def test_only_final_internal_retry_can_use_partial_data(submit, args, overrides,
     result, events = submit(INIT, *args, MODEL_EXIT="75", **overrides)
     assert result.returncode == 75
     assert ("--allow-incomplete" in events) == allow
-    assert "retry " not in events and "outlook" not in events
+    assert "retry " not in events and "\noutlook " not in events
+
+
+def test_export_shortfall_stops_before_outlook(submit):
+    result, events = submit(FAKE_EXPORT_EXIT="1")
+    assert result.returncode == 20
+    assert f"STATUS_FORECAST_EXPORT=FAILED init={INIT}" in result.stdout
+    assert f"STATUS_LLM_STAGE=SKIPPED init={INIT}" in result.stdout
+    assert "\noutlook " not in events and "retry " not in events
+
+
+def test_outlook_failure_does_not_retry_the_forecast(submit):
+    result, events = submit(STAGE_EXIT="3")
+    assert result.returncode == 21
+    assert f"STATUS_FORECAST_EXPORT=SUCCESS init={INIT}" in result.stdout
+    assert "retry " not in events and events.count("\noutlook ") == 1

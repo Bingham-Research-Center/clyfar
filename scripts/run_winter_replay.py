@@ -463,11 +463,21 @@ def validate_logs(init: str, out_log: Path, err_log: Path) -> list[str]:
     required = (
         f"STATUS_FORECAST_EXPORT=SUCCESS init={init}",
         f"STATUS_LLM_STAGE=SUCCESS init={init}",
-        f"STATUS_SUBMIT_LLM_PDF_PUSH=SKIPPED init={init} reason=upload_disabled",
     )
     for marker in required:
         if marker not in text:
             errors.append(f"missing log marker: {marker}")
+    # The old wrapper logged one PDF skip. The current generator owns both
+    # files. Accept the legacy marker only in the absence of generator markers.
+    legacy = f"STATUS_SUBMIT_LLM_PDF_PUSH=SKIPPED init={init} reason=upload_disabled"
+    uploads = [line for line in text.splitlines() if line.startswith("STATUS_LLM_UPLOAD_")]
+    if uploads or legacy not in text.splitlines():
+        expected = {
+            f"STATUS_LLM_UPLOAD_{kind}=SKIPPED init={normalise_init(init)} reason=LLM_SKIP_UPLOAD"
+            for kind in ("PDF", "MARKDOWN")
+        }
+        if set(uploads) != expected:
+            errors.append("expected explicit PDF and Markdown upload skips for this initialization")
     alerts = [line for line in text.splitlines() if "ALERT_" in line]
     if alerts:
         errors.append(f"alert markers present: {'; '.join(alerts[:5])}")

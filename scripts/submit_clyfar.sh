@@ -318,7 +318,10 @@ if [ $EXPORT_EXIT -ne 0 ]; then
     echo "STATUS_FORECAST_EXPORT=FAILED init=$INIT_TIME exit=$EXPORT_EXIT"
     echo "  Retry without re-running the model:"
     echo "    scripts/push_clyfar_products.py --init $INIT_TIME ${PUSH_ARGS[*]}"
-    # Deliberately not fatal: the forecast data is saved locally regardless.
+    # No outlook may describe a failed or stale export. Neither delivery
+    # failure belongs to the 75-79 range that triggers GEFS acquisition.
+    echo "STATUS_LLM_STAGE=SKIPPED init=$INIT_TIME reason=forecast_export_failed"
+    exit 20
 else
     echo "STATUS_FORECAST_EXPORT=SUCCESS init=$INIT_TIME"
 fi
@@ -337,7 +340,8 @@ if [ $LLM_EXIT -ne 0 ]; then
     echo "WARNING: LLM stage exited $LLM_EXIT"
     echo "  Retry without re-running the model:"
     echo "    scripts/run_llm_stage.sh $INIT_TIME"
-    # Deliberately not fatal: the forecast data is already exported.
+    # Keep the published forecast, but make the failed outlook visible to Slurm.
+    exit 21
 fi
 
 # Report completion

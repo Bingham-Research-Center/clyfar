@@ -14,7 +14,8 @@
 # Exit codes:
 #   0  outlook generated, validated and (unless skipped) uploaded
 #   2  generated but failed validation -- the outlook is NOT uploaded
-#   1  generation itself failed
+#   1  sync or generation failed
+#   3  PDF creation or primary delivery failed
 #
 # John Lawson & Claude, August 2026
 set -euo pipefail
@@ -30,6 +31,7 @@ DATA_ROOT="${DATA_ROOT:-$HOME/basinwx-data/clyfar}"
 EXPORT_DIR="${EXPORT_DIR:-$DATA_ROOT/basinwx_export}"
 JSON_TESTS_ROOT="${JSON_TESTS_ROOT:-${CLYFAR_JSON_TESTS_ROOT:-$DATA_ROOT/json_tests}}"
 SKIP_UPLOAD="${LLM_SKIP_UPLOAD:-0}"
+export CLYFAR_JSON_TESTS_ROOT="$JSON_TESTS_ROOT"
 
 CASE_DIR="$JSON_TESTS_ROOT/CASE_${INIT_TIME:0:8}_${INIT_TIME:8:2}00Z"
 OUTLOOK_MD="$CASE_DIR/llm_text/LLM-OUTLOOK-${INIT_TIME:0:8}_${INIT_TIME:8:2}00Z.md"
@@ -47,12 +49,16 @@ fi
 
 # Step 1: assemble the CASE bundle the prompt reads from.
 echo "Syncing CASE data for LLM prompt generation..."
-python3 scripts/sync_case_from_local.py \
+if ! python3 scripts/sync_case_from_local.py \
     --init "$INIT_TIME" \
     --source "$EXPORT_DIR" \
     --target-root "$JSON_TESTS_ROOT" \
     --history 5 \
-    --overwrite || echo "WARNING: CASE sync failed; LLM context may be incomplete"
+    --overwrite --require-ensemble; then
+    echo "ALERT_LLM_STAGE_FAILED init=$INIT_TIME reason=case_sync_failed"
+    echo "STATUS_LLM_STAGE=FAILED init=$INIT_TIME"
+    exit 1
+fi
 
 # Step 2: texlive for the PDF. CHPC's module system has a broken
 # libreadline.so.6 after restarts, so put the bin dir on PATH directly.
@@ -90,6 +96,11 @@ case $LLM_EXIT in
         echo "STATUS_LLM_STAGE=FAILED init=$INIT_TIME"
         exit 2
         ;;
+    3)
+        echo "ALERT_LLM_STAGE_FAILED init=$INIT_TIME exit=$LLM_EXIT reason=outlook_delivery_failed"
+        echo "STATUS_LLM_STAGE=FAILED init=$INIT_TIME"
+        exit 3
+        ;;
     *)
         echo "ALERT_LLM_STAGE_FAILED init=$INIT_TIME exit=$LLM_EXIT reason=generator_failed"
         echo "STATUS_LLM_STAGE=FAILED init=$INIT_TIME"
@@ -98,7 +109,7 @@ case $LLM_EXIT in
 esac
 
 # Step 3: the outlook must exist and pass content validation before it ships.
-if [ ! -f "$OUTLOOK_MD" ]; then
+if [ ! -s "$OUTLOOK_MD" ] || [ ! -s "$OUTLOOK_PDF" ]; then
     echo "ALERT_LLM_STAGE_FAILED init=$INIT_TIME reason=outlook_missing"
     echo "STATUS_LLM_STAGE=FAILED init=$INIT_TIME"
     exit 1
@@ -127,8 +138,6 @@ echo "STATUS_LLM_STAGE=SUCCESS init=$INIT_TIME"
 # is deliberately not carried over; report what the generator did instead.
 if [ "$SKIP_UPLOAD" = "1" ]; then
     echo "STATUS_LLM_PDF=SKIPPED init=$INIT_TIME reason=LLM_SKIP_UPLOAD"
-elif [ -f "$OUTLOOK_PDF" ]; then
-    echo "STATUS_LLM_PDF=PRESENT init=$INIT_TIME pdf=$OUTLOOK_PDF (uploaded by LLM-GENERATE.sh)"
 else
-    echo "STATUS_LLM_PDF=MISSING init=$INIT_TIME"
+    echo "STATUS_LLM_PDF=PRESENT init=$INIT_TIME pdf=$OUTLOOK_PDF (uploaded by LLM-GENERATE.sh)"
 fi

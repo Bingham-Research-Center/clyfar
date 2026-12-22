@@ -222,11 +222,8 @@ LLM_SUCCEEDED=false
 for attempt in $(seq 1 "$MAX_RETRIES"); do
   echo ""
   echo "=== LLM attempt $attempt of $MAX_RETRIES ==="
-  ATTEMPT_OUTPUT="$ARCHIVE_DIR/.$(basename "$OUTPUT_PATH").attempt${attempt}.tmp"
-  ATTEMPT_STDERR="$ARCHIVE_DIR/.$(basename "$OUTPUT_PATH").attempt${attempt}.stderr.tmp"
-  rm -f "$ATTEMPT_OUTPUT"
-  rm -f "$ATTEMPT_STDERR"
-
+  ATTEMPT_OUTPUT=$(mktemp "$ARCHIVE_DIR/.$(basename "$OUTPUT_PATH").attempt${attempt}.XXXXXXXX.tmp")
+  ATTEMPT_STDERR="${ATTEMPT_OUTPUT}.stderr"
   # Invoke LLM CLI
   CLI_OK=true
   CLI_STATUS=0
@@ -243,11 +240,11 @@ for attempt in $(seq 1 "$MAX_RETRIES"); do
   else
     # shellcheck disable=SC2206
     CLI_EXTRA=($CLI_ARGS)
-    # Timeout prevents hangs in batch environments (10 min should be plenty)
+    # The scheduled caller supplies its per-attempt limit.
     LLM_TIMEOUT="${LLM_TIMEOUT:-600}"
     echo "Running ${CLI_BIN} -p --model opus --allowedTools Read,Glob,Grep --permission-mode default --add-dir $JSON_TESTS_ROOT ${CLI_EXTRA[*]} (timeout ${LLM_TIMEOUT}s)"
     set +e
-    timeout "$LLM_TIMEOUT" "$CLI_BIN" -p --model opus \
+    timeout --kill-after=30s "$LLM_TIMEOUT" "$CLI_BIN" -p --model opus \
         --allowedTools "Read,Glob,Grep" \
         --permission-mode default \
         --add-dir "$JSON_TESTS_ROOT" \
@@ -306,7 +303,7 @@ for attempt in $(seq 1 "$MAX_RETRIES"); do
   if [[ -f "$ATTEMPT_OUTPUT" ]] && validate_llm_output "$ATTEMPT_OUTPUT"; then
     echo "Running replay validator before promoting canonical markdown..."
     if "$PYTHON_BIN" scripts/validate_llm_outlook.py "$ATTEMPT_OUTPUT"; then
-      mv "$ATTEMPT_OUTPUT" "$OUTPUT_PATH"
+      rm -f "$ATTEMPT_STDERR"
       LLM_SUCCEEDED=true
       break
     fi
@@ -336,8 +333,6 @@ if [[ "$LLM_SUCCEEDED" == false ]]; then
   exit 2
 fi
 
-echo "STATUS_LLM_GENERATION=SUCCESS init=$NORM_INIT outlook=$OUTPUT_PATH"
-
 # Add texlive to PATH for PDF generation
 # Note: CHPC module system has broken libreadline.so.6 dependency,
 # so we add texlive bin directory directly to PATH.
@@ -347,45 +342,48 @@ if [[ -d "$TEXLIVE_BIN" ]]; then
   export PATH="$TEXLIVE_BIN:$PATH"
 fi
 
-# Generate PDF from the outlook markdown
-if [[ -f "$OUTPUT_PATH" && -s "$OUTPUT_PATH" ]]; then
-  PDF_PATH="${OUTPUT_PATH%.md}.pdf"
-  if "$SCRIPT_DIR/scripts/outlook_to_pdf.sh" "$OUTPUT_PATH" "$PDF_PATH"; then
-    echo "PDF generated: $PDF_PATH"
-    echo "STATUS_LLM_PDF_GENERATION=SUCCESS init=$NORM_INIT pdf=$PDF_PATH"
-    # Upload PDF and markdown to BasinWx API
-    if [[ "$SKIP_UPLOAD" == "1" ]]; then
-      echo "Skipping outlook upload (LLM_SKIP_UPLOAD=1)"
-      echo "STATUS_LLM_UPLOAD_PDF=SKIPPED init=$NORM_INIT reason=LLM_SKIP_UPLOAD"
-      echo "STATUS_LLM_UPLOAD_MARKDOWN=SKIPPED init=$NORM_INIT reason=LLM_SKIP_UPLOAD"
-    elif [[ -n "${DATA_UPLOAD_API_KEY:-}" ]]; then
-      if "$PYTHON_BIN" -c "from export.to_basinwx import upload_outlook_to_basinwx; exit(0 if upload_outlook_to_basinwx('$PDF_PATH') else 1)"; then
-        echo "PDF uploaded to BasinWx"
-        echo "STATUS_LLM_UPLOAD_PDF=SUCCESS init=$NORM_INIT path=$PDF_PATH"
-      else
-        echo "Warning: PDF upload failed (non-fatal)" >&2
-        echo "ALERT_LLM_UPLOAD_PDF_FAILED init=$NORM_INIT path=$PDF_PATH" >&2
-        echo "STATUS_LLM_UPLOAD_PDF=FAILED init=$NORM_INIT path=$PDF_PATH" >&2
-      fi
-      if "$PYTHON_BIN" -c "from export.to_basinwx import upload_outlook_to_basinwx; exit(0 if upload_outlook_to_basinwx('$OUTPUT_PATH') else 1)"; then
-        echo "Markdown uploaded to BasinWx"
-        echo "STATUS_LLM_UPLOAD_MARKDOWN=SUCCESS init=$NORM_INIT path=$OUTPUT_PATH"
-      else
-        echo "Warning: Markdown upload failed (non-fatal)" >&2
-        echo "ALERT_LLM_UPLOAD_MARKDOWN_FAILED init=$NORM_INIT path=$OUTPUT_PATH" >&2
-        echo "STATUS_LLM_UPLOAD_MARKDOWN=FAILED init=$NORM_INIT path=$OUTPUT_PATH" >&2
-      fi
+# Render the validated attempt first. A failed same-init reissue must not
+# pair new text with an old PDF or treat a stale PDF as a successful render.
+PDF_PATH="${OUTPUT_PATH%.md}.pdf"
+ATTEMPT_PDF="${ATTEMPT_OUTPUT}.pdf"
+if ! "$SCRIPT_DIR/scripts/outlook_to_pdf.sh" "$ATTEMPT_OUTPUT" "$ATTEMPT_PDF" ||
+   [[ ! -s "$ATTEMPT_PDF" ]]; then
+  archive_attempt_output "$ATTEMPT_OUTPUT" "pdf_failed"
+  echo "STATUS_LLM_GENERATION=SUCCESS init=$NORM_INIT outlook=$ATTEMPT_OUTPUT"
+  echo "ALERT_LLM_PDF_GENERATION_FAILED init=$NORM_INIT pdf=$PDF_PATH" >&2
+  echo "STATUS_LLM_PDF_GENERATION=FAILED init=$NORM_INIT pdf=$PDF_PATH" >&2
+  echo "STATUS_LLM_UPLOAD_PDF=SKIPPED init=$NORM_INIT reason=pdf_generation_failed" >&2
+  echo "STATUS_LLM_UPLOAD_MARKDOWN=SKIPPED init=$NORM_INIT reason=pdf_generation_failed" >&2
+  exit 3
+fi
+mv "$ATTEMPT_PDF" "$PDF_PATH"
+mv "$ATTEMPT_OUTPUT" "$OUTPUT_PATH"
+echo "STATUS_LLM_GENERATION=SUCCESS init=$NORM_INIT outlook=$OUTPUT_PATH"
+echo "STATUS_LLM_PDF_GENERATION=SUCCESS init=$NORM_INIT pdf=$PDF_PATH"
+
+if [[ "$SKIP_UPLOAD" == "1" ]]; then
+  echo "STATUS_LLM_UPLOAD_PDF=SKIPPED init=$NORM_INIT reason=LLM_SKIP_UPLOAD"
+  echo "STATUS_LLM_UPLOAD_MARKDOWN=SKIPPED init=$NORM_INIT reason=LLM_SKIP_UPLOAD"
+elif [[ -z "${DATA_UPLOAD_API_KEY:-}" ]]; then
+  echo "STATUS_LLM_UPLOAD_PDF=SKIPPED init=$NORM_INIT reason=missing_api_key"
+  echo "STATUS_LLM_UPLOAD_MARKDOWN=SKIPPED init=$NORM_INIT reason=missing_api_key"
+  exit 3
+else
+  upload_outlook() {
+    local kind="$1" path="$2"
+    if "$PYTHON_BIN" -c 'import sys; from export.to_basinwx import upload_outlook_to_basinwx; sys.exit(0 if upload_outlook_to_basinwx(sys.argv[1]) else 1)' "$path"; then
+      echo "STATUS_LLM_UPLOAD_${kind}=SUCCESS init=$NORM_INIT path=$path"
     else
-      echo "Skipping outlook upload (DATA_UPLOAD_API_KEY not set)"
-      echo "STATUS_LLM_UPLOAD_PDF=SKIPPED init=$NORM_INIT reason=missing_api_key"
-      echo "STATUS_LLM_UPLOAD_MARKDOWN=SKIPPED init=$NORM_INIT reason=missing_api_key"
+      echo "ALERT_LLM_UPLOAD_${kind}_FAILED init=$NORM_INIT path=$path" >&2
+      echo "STATUS_LLM_UPLOAD_${kind}=FAILED init=$NORM_INIT path=$path" >&2
+      return 1
     fi
-  else
-    echo "Warning: PDF generation failed (non-fatal)" >&2
-    echo "ALERT_LLM_PDF_GENERATION_FAILED init=$NORM_INIT pdf=$PDF_PATH" >&2
-    echo "STATUS_LLM_PDF_GENERATION=FAILED init=$NORM_INIT pdf=$PDF_PATH" >&2
-    echo "STATUS_LLM_UPLOAD_PDF=SKIPPED init=$NORM_INIT reason=pdf_generation_failed" >&2
-    echo "STATUS_LLM_UPLOAD_MARKDOWN=SKIPPED init=$NORM_INIT reason=pdf_generation_failed" >&2
+  }
+  delivery=0
+  upload_outlook PDF "$PDF_PATH" || delivery=3
+  upload_outlook MARKDOWN "$OUTPUT_PATH" || delivery=3
+  if [[ "$delivery" != 0 ]]; then
+    exit "$delivery"
   fi
 fi
 
