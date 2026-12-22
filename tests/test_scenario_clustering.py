@@ -322,3 +322,35 @@ def test_tail_signal_cannot_fill_an_unavailable_profile_block():
     assert profile["weighted_high"] == 0.0
     assert profile["block_means"]["high"]["days_11_15"] is None
     json.dumps(summary, allow_nan=False)
+
+
+def test_unavailable_silhouette_does_not_change_selection_or_become_a_score(monkeypatch):
+    from utils import scenario_clustering as clustering
+
+    # Both cuts isolate a single member. The existing fallback chooses k=2.
+    cuts = {2: np.array([1, 1, 1, 1, 1, 2]), 3: np.array([1, 1, 1, 2, 2, 3])}
+    monkeypatch.setattr(clustering, "_cluster_from_distance", lambda d, k: cuts[k])
+    distance = np.abs(np.subtract.outer(np.arange(6), np.arange(6)))
+    labels, info = clustering._choose_k(distance)
+    np.testing.assert_array_equal(labels, cuts[2])
+    assert info["selected_k"] == 2 and info["fallback_used"]
+    assert info["scores"] == info["scores_passing_min_size"] == {}
+    assert info["unavailable"] == {"2": "singleton", "3": "singleton"}
+
+    cuts[2] = np.array([1, 1, 1, 2, 2, 2])
+    labels, info = clustering._choose_k(distance)
+    assert not info["fallback_used"]
+    assert info["scores"]["2"] > 0
+    assert info["scores_passing_min_size"] == info["scores"]
+    assert info["unavailable"] == {"3": "singleton"}
+
+
+def test_measured_negative_one_is_distinct_from_an_unavailable_silhouette():
+    from utils.scenario_clustering import _silhouette_from_distance
+
+    # Masked pair distances need not satisfy the triangle inequality.
+    distance = np.array([[0., 1., 0., 0.], [1., 0., 0., 0.],
+                         [0., 0., 0., 1.], [0., 0., 1., 0.]])
+    assert _silhouette_from_distance(distance, np.array([1, 1, 2, 2])) == -1.
+    assert _silhouette_from_distance(distance, np.array([1, 1, 1, 2])) is None
+    assert _silhouette_from_distance(distance, np.ones(4)) is None

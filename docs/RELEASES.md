@@ -23,6 +23,9 @@ bundled Ffion 1.1.4 and December 1 benchmark are unchanged.
   before replacing an existing Markdown and PDF pair. Propagate render
   and primary upload failures. Keep mirror delivery best effort and
   verify receipts independently. See [job exits](../HIBERNATION.md#logs-and-recovery).
+* Report a singleton or undefined silhouette under `silhouette_unavailable`
+  and reserve `silhouette_scores` for measured values. Keep the prior
+  internal ranking for every candidate and the same cluster assignments.
 * Winter replay accepts the old wrapper skip when generator markers are
   absent. With current markers it requires explicit upload skips for
   both the PDF and Markdown for that initialization.

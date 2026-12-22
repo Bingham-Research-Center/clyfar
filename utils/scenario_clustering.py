@@ -173,19 +173,19 @@ def _build_member_valid_day_masks(
     return out
 
 
-def _silhouette_from_distance(D: np.ndarray, labels: np.ndarray) -> float:
-    """Compute average silhouette from a precomputed distance matrix."""
+def _silhouette_from_distance(D: np.ndarray, labels: np.ndarray) -> float | None:
+    """Return the mean silhouette, or None when this partition cannot be scored."""
     n = len(labels)
     unique = np.unique(labels)
     if n < 3 or len(unique) < 2 or len(unique) >= n:
-        return -1.0
+        return None
 
     s_vals: List[float] = []
     for i in range(n):
         label_i = labels[i]
         same_idx = np.where(labels == label_i)[0]
         if len(same_idx) <= 1:
-            return -1.0
+            return None
 
         same_wo_i = same_idx[same_idx != i]
         a_i = float(np.mean(D[i, same_wo_i])) if len(same_wo_i) else 0.0
@@ -200,14 +200,14 @@ def _silhouette_from_distance(D: np.ndarray, labels: np.ndarray) -> float:
             b_i = min(b_i, float(np.mean(D[i, other_idx])))
 
         if not np.isfinite(b_i):
-            return -1.0
+            return None
 
         denom = max(a_i, b_i)
         s_i = 0.0 if denom <= 0 else (b_i - a_i) / denom
         s_vals.append(float(s_i))
 
     if not s_vals:
-        return -1.0
+        return None
     return float(np.mean(s_vals))
 
 
@@ -334,7 +334,9 @@ def _choose_k(D: np.ndarray) -> Tuple[np.ndarray, Dict[str, Any]]:
 
     min_size_required = 2 if n >= 6 else 1
     scores: Dict[int, float] = {}
-    all_scores: Dict[int, float] = {}
+    measured: Dict[str, float] = {}
+    unavailable: Dict[str, str] = {}
+    ranks: Dict[int, float] = {}
     best_labels: np.ndarray | None = None
     best_k: int | None = None
     best_score = -2.0
@@ -342,12 +344,20 @@ def _choose_k(D: np.ndarray) -> Tuple[np.ndarray, Dict[str, Any]]:
     for k in range(min_k, max_k + 1):
         labels_k = _cluster_from_distance(D, k)
         score = _silhouette_from_distance(D, labels_k)
-        all_scores[k] = score
-        if _min_cluster_size(labels_k) < min_size_required:
+        smallest = _min_cluster_size(labels_k)
+        # Preserve the established selection and ties. The internal fallback
+        # rank must never appear in a CASE as a measured silhouette.
+        ranks[k] = -1.0 if score is None else score
+        if score is None:
+            unavailable[str(k)] = "singleton" if smallest == 1 else "undefined"
+        else:
+            measured[str(k)] = round(score, 4)
+        if smallest < min_size_required:
             continue
-        scores[k] = score
-        if score > best_score:
-            best_score = score
+        if score is not None:
+            scores[k] = score
+        if ranks[k] > best_score:
+            best_score = ranks[k]
             best_k = k
             best_labels = labels_k
 
@@ -355,23 +365,25 @@ def _choose_k(D: np.ndarray) -> Tuple[np.ndarray, Dict[str, Any]]:
         return best_labels, {
             "selected_k": int(best_k),
             "min_cluster_size_required": int(min_size_required),
-            "scores": {str(k): round(v, 4) for k, v in all_scores.items()},
+            "scores": measured,
+            "unavailable": unavailable,
             "scores_passing_min_size": {str(k): round(v, 4) for k, v in scores.items()},
             "min_size_guard_relaxed": False,
             "fallback_used": False,
         }
 
     # Soft fallback: if all candidate k violate min-size, still preserve structure.
-    if all_scores:
+    if ranks:
         fallback_k = max(
-            sorted(all_scores.keys()),
-            key=lambda k: (all_scores[k], -k),
+            sorted(ranks),
+            key=lambda k: (ranks[k], -k),
         )
         labels_fb = _cluster_from_distance(D, fallback_k)
         return labels_fb, {
             "selected_k": int(fallback_k),
             "min_cluster_size_required": int(min_size_required),
-            "scores": {str(k): round(v, 4) for k, v in all_scores.items()},
+            "scores": measured,
+            "unavailable": unavailable,
             "scores_passing_min_size": {},
             "min_size_guard_relaxed": True,
             "fallback_used": True,
@@ -1137,6 +1149,7 @@ def build_clustering_summary(
                 "k_max": K_MAX,
                 "selected_k": int(clustering_meta["selected_k"]),
                 "silhouette_scores": clustering_meta.get("scores", {}),
+                "silhouette_unavailable": clustering_meta.get("unavailable", {}),
                 "scores_passing_min_size": clustering_meta.get("scores_passing_min_size", {}),
                 "min_size_guard_relaxed": bool(clustering_meta.get("min_size_guard_relaxed", False)),
                 "fallback_used": bool(clustering_meta.get("fallback_used", False)),
