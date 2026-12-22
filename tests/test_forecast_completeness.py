@@ -25,6 +25,8 @@ def test_required_valid_times_and_final_retry(step):
     with pytest.raises(IncompleteForecastError):
         check()
     assert check(allow_incomplete=True) == {"snow/c00": [384], "mslp/c00": [step]}
+    assert list(results["snow"]["c00"].index) == list(index)
+    assert np.isnan(results["snow"]["c00"].iloc[-1].sde)
     del results["mslp"]["c00"]
     with pytest.raises(IncompleteForecastError):
         check(allow_incomplete=True)
@@ -55,3 +57,28 @@ def test_worker_loss_retries_only_unfinished_series(tmp_path):
     from run_gefs_clyfar import collect_member_tasks
     tasks = [("completed", tmp_path / "first"), ("lost", tmp_path / "retry")]
     assert collect_member_tasks(tasks, 1, 120, process=_lost_worker, poll=.1) == ["completed", "lost"]
+
+
+def test_partial_attempt_preserves_init_other_weather_and_missing_pressure():
+    from run_gefs_clyfar import run_singlemember_inference
+
+    init = pd.Timestamp("2026-12-17 18:00")
+    leads = list(range(0, 241, 3)) + list(range(246, 385, 6))
+    times = init + pd.to_timedelta(leads, unit="h")
+    values = dict(snow=0., wind=1., mslp=1018., solar=100., temp=-10.)
+    data = {var: {"c00": pd.DataFrame({L.string_dict[var]["array_name"]: value,
+                                      "fxx": leads}, index=times)}
+            for var, value in values.items()}
+    data["snow"]["c00"].attrs["coarse_snow_240_mm"] = 12.
+    data["snow"]["c00"].drop(times[[0, 2, -1]], inplace=True)
+    data["mslp"]["c00"].drop(times[3], inplace=True)
+    gaps = check_forecast_inputs(data, init, ["c00"], list(values), allow_incomplete=True)
+    assert gaps == {"snow/c00": [0, 6, 384], "mslp/c00": [9]}
+    assert data["snow"]["c00"].attrs["coarse_snow_240_mm"] == 12.
+    assert list(data["snow"]["c00"].fxx) == leads
+    result = run_singlemember_inference(init, "c00", [10, 50, 90], data)
+    assert list(result.index) == list(times)
+    assert result.iloc[[0, 2, 3, -1]].ozone_50pc.isna().all()
+    assert result.iloc[1].ozone_50pc == 35.
+    assert result.iloc[[2, 3, -1]].temp.eq(-10.).all()
+    assert np.isnan(result.iloc[3].mslp)

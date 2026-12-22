@@ -442,7 +442,7 @@ class IncompleteForecastError(RuntimeError):
 
 def check_forecast_inputs(results, init, members, variables, *, testing=False,
                           allow_incomplete=False):
-    """Check expected valid times independently of any one member's snow grid."""
+    """Check expected times and keep missing rows explicit on partial retries."""
     gaps = {}
     cutoff, end = (FORECAST_CONFIG['max_h'][grid] for grid in ("0p25", "0p5"))
     for variable in variables:
@@ -462,6 +462,16 @@ def check_forecast_inputs(results, init, members, variables, *, testing=False,
                 raise IncompleteForecastError(f"No usable GEFS data for {variable}/{member}")
             if missing.any():
                 gaps[f"{variable}/{member}"] = [h for h, bad in zip(hours, missing) if bad]
+                if allow_incomplete:
+                    # Snow supplies the native axis. Dropping a snow row also
+                    # loses valid weather, and dropping f000 shifts the run.
+                    # Keep a pressure gap from matching an adjacent hour.
+                    # Preserve additional solar half-windows and provenance.
+                    aligned = frame.reindex(frame.index.union(times))
+                    aligned.loc[times[missing], column] = np.nan
+                    if "fxx" in aligned:
+                        aligned["fxx"] = (aligned.index - pd.Timestamp(init)) // pd.Timedelta(hours=1)
+                    results[variable][member] = aligned
     if gaps:
         logger.warning("Incomplete GEFS inputs (lead hours): %s", gaps)
         if not allow_incomplete:

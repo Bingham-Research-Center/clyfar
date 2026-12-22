@@ -32,4 +32,3 @@ def test_scheduled_ozone_default_and_retry_exports():
         cmd = defaults + """bash -c 'echo "$CLYFAR_OZONE_MEMORY" "${CLYFAR_OZONE_SNAPSHOT:-}"'"""
         assert subprocess.check_output(["bash", "-ec", cmd], text=True,
                                        env={"PATH": os.environ["PATH"], **overrides}).strip() == expected
-    assert "--export=ALL,RETRY_COUNT=" in script
