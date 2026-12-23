@@ -15,9 +15,12 @@
 #   LLM_CLI_COMMAND     - full shell command to run (reads prompt from STDIN)
 #   LLM_CLI_BIN         - CLI binary name if LLM_CLI_COMMAND is unset (default claude)
 #   LLM_CLI_ARGS        - arguments for LLM_CLI_BIN (space-separated; for complex quoting use LLM_CLI_COMMAND)
+#   LLM_MODEL           - model for the default path (default opus, the CLI's alias for the newest Opus)
+#   LLM_EFFORT          - effort for the default path (default xhigh)
 #
 # PRODUCTION: Use DEFAULT path (do not set LLM_CLI_COMMAND)
-#   Default uses: claude -p --model opus --allowedTools Read,Glob,Grep
+#   Default uses: claude -p --model opus --effort xhigh --allowedTools Read,Glob,Grep
+#   The model and the effort are named here so that neither follows ~/.claude/settings.json.
 #   WARNING: LLM_CLI_COMMAND is for debugging only; it causes meta-response failures
 
 set -euo pipefail
@@ -36,6 +39,8 @@ OUTPUT_BASENAME="${LLM_OUTPUT_BASENAME:-LLM-OUTLOOK}"
 CLI_COMMAND="${LLM_CLI_COMMAND:-}"
 CLI_BIN="${LLM_CLI_BIN:-claude}"
 CLI_ARGS="${LLM_CLI_ARGS:-}"
+CLI_MODEL="${LLM_MODEL:-opus}"
+CLI_EFFORT="${LLM_EFFORT:-xhigh}"
 SKIP_BASHRC="${LLM_SKIP_BASHRC:-0}"
 SKIP_UPLOAD="${LLM_SKIP_UPLOAD:-0}"
 PYTHON_BIN="${PYTHON:-python}"
@@ -242,9 +247,9 @@ for attempt in $(seq 1 "$MAX_RETRIES"); do
     CLI_EXTRA=($CLI_ARGS)
     # The scheduled caller supplies its per-attempt limit.
     LLM_TIMEOUT="${LLM_TIMEOUT:-600}"
-    echo "Running ${CLI_BIN} -p --model opus --allowedTools Read,Glob,Grep --permission-mode default --add-dir $JSON_TESTS_ROOT ${CLI_EXTRA[*]} (timeout ${LLM_TIMEOUT}s)"
+    echo "Running ${CLI_BIN} -p --model ${CLI_MODEL} --effort ${CLI_EFFORT} --allowedTools Read,Glob,Grep --permission-mode default --add-dir $JSON_TESTS_ROOT ${CLI_EXTRA[*]} (timeout ${LLM_TIMEOUT}s)"
     set +e
-    timeout --kill-after=30s "$LLM_TIMEOUT" "$CLI_BIN" -p --model opus \
+    timeout --kill-after=30s "$LLM_TIMEOUT" "$CLI_BIN" -p --model "$CLI_MODEL" --effort "$CLI_EFFORT" \
         --allowedTools "Read,Glob,Grep" \
         --permission-mode default \
         --add-dir "$JSON_TESTS_ROOT" \

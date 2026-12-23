@@ -152,3 +152,24 @@ def test_both_primary_uploads_succeed(outlook, tmp_path):
     for kind in ("PDF", "MARKDOWN"):
         assert f"STATUS_LLM_UPLOAD_{kind}=SUCCESS init={STAMP}" in result.stdout
     assert (tmp_path / "events").read_text().count("sent ") == 2
+
+
+@pytest.mark.parametrize("overrides, expected", [
+    ({}, "--model opus --effort xhigh"),
+    ({"LLM_MODEL": "claude-opus-5-6", "LLM_EFFORT": "high"}, "--model claude-opus-5-6 --effort high"),
+])
+def test_generator_names_its_model_and_effort(outlook, tmp_path, overrides, expected):
+    _, _, run = outlook
+    write_script(tmp_path / ".local/bin/claude", """
+echo "$*" >> "$HOME/args"
+echo "---"
+echo "AlertLevel: Low"
+echo "Confidence: High"
+echo "## Days 1-5"
+seq 1 50
+""")
+    result = run(**overrides)
+    assert result.returncode == 0, result.stdout + result.stderr
+    args = (tmp_path / "args").read_text()
+    assert args.startswith(f"-p {expected} --allowedTools Read,Glob,Grep ")
+    assert f"Running claude -p {expected} " in result.stdout
