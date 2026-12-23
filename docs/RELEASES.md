@@ -3,6 +3,25 @@
 The [1.1.0 seasonal background comparison](EXPERIMENTS.md) runs separately
 on archived members and has no effect on these releases.
 
+## 1.2.2
+
+The forecast, FIS v0p9, exports, clock and bundled Ffion 1.1.4 prompt are
+unchanged from 1.2.1. Only the outlook's model call differs.
+
+* `LLM-GENERATE.sh` passes `--model opus --effort xhigh` on its default
+  path. It passed `--model opus` alone, so the effort was whatever
+  `~/.claude/settings.json` held: `xhigh` until about 20 December 2026,
+  then `high`. `opus` is the CLI's alias and follows the newest Opus.
+* `LLM_MODEL` and `LLM_EFFORT` override either for one run, for example
+  a dated model ID. The tool list and the debug-only `LLM_CLI_COMMAND`
+  path are as before.
+* At `xhigh` a try took 8 to 14 minutes in the runs of 18 to 20 December,
+  and 4 minutes in an upload-disabled rehearsal of the 22 December 12Z
+  CASE on this tree. The cron caller's two 1,500-second tries allow for both.
+
+To roll back, restore the annotated `v1.2.1` tree between cycles, or set
+`LLM_EFFORT` in the caller.
+
 ## 1.2.1
 
 The operational clock, FIS v0p9, member reductions, station criteria,
